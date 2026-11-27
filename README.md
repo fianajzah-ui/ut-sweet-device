@@ -72,24 +72,28 @@ cd tools
 Fork **sudah dibuat**: `https://github.com/fianajzah-ui/android_kernel_xiaomi_sm6150`
 (dari `crdroidandroid/android_kernel_xiaomi_sm6150`).
 
-Clone kerja ada di `ut-sweet-port/kernel-sm7150` (branch asal `11.0-20211214`).
+Clone kerja ada di `~/ut-sweet-kernel/kernel-sm7150` (branch asal `11.0-20211214`,
+sekarang sudah di branch `halium-11-sweet`). Clone disimpan di `$HOME`, bukan di
+`/storage/emulated/0`, karena filesystem sdcard case-insensitive dan bisa merusak
+file kernel yang namanya cuma beda huruf besar/kecil.
 `build.sh` nanti otomatis meng-clone fork ini lagi ke `workdir/downloads/` dari
 `deviceinfo_kernel_source` + `deviceinfo_kernel_source_branch`, jadi commit/push di
 branch `halium-11-sweet` langsung dipakai build.
-Setelah clone selesai:
-
-```bash
-cd ~/ut-sweet-port/kernel-sm7150
-cp ../halium.config arch/arm64/configs/halium.config
-git checkout -b halium-11-sweet
-git add arch/arm64/configs/halium.config
-git commit -m "kernel: add halium.config for Ubuntu Touch 24.04 (sweet)"
-git push -u origin halium-11-sweet
-```
+Yang sudah dilakukan: `halium.config` disalin ke `arch/arm64/configs/`, branch
+`halium-11-sweet` dibuat, commit `4eac91d62` di-push ke fork.
 
 Branch `halium-11-sweet` itulah yang dipakai di `deviceinfo_kernel_source_branch`.
-Kalau nanti ada yang perlu diperbaiki (defconfig, dtb, panel, dll), commit saja ke branch ini
-lalu `git push` — build tools akan otomatis pakai versi terbaru.
+Kalau nanti ada yang perlu diperbaiki (defconfig, dtb, panel, dll):
+
+```bash
+cd ~/ut-sweet-kernel/kernel-sm7150
+# edit file yang perlu
+git add <file>
+git commit -m "kernel: perbaikan ..."
+git push
+```
+
+Build tools akan otomatis memakai versi terbaru dari branch ini.
 
 Salin `deviceinfo` **dan** `sweet-stock.dtb` dari folder ini ke root `tools/`
 sebelum build:
