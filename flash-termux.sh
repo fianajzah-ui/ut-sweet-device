@@ -4,9 +4,25 @@
 # Partisi system/vendor/product Android sengaja TIDAK disentuh.
 set -euo pipefail
 
-IMGDIR="${1:-$HOME/ut-sweet-build/images}"
 BOOT="/dev/block/bootdevice/by-name/boot"
 UBUNTU_IMG="/data/ubuntu.img"
+
+# Terima argumen folder, kalau tidak ada cari otomatis (termasuk struktur artifact
+# dari `gh run download`, yang menyimpan file di artifacts/images/).
+IMGDIR="${1:-}"
+if [ -z "$IMGDIR" ]; then
+    for cand in \
+        "$HOME/ut-sweet-build/images" \
+        "$HOME/ut-sweet-build/artifacts/images" \
+        "$HOME/ut-sweet-build/artifacts"; do
+        if [ -s "$cand/boot.img" ] && [ -s "$cand/rootfs.img" ]; then
+            IMGDIR="$cand"
+            break
+        fi
+    done
+fi
+IMGDIR="${IMGDIR:-$HOME/ut-sweet-build/images}"
+echo "Folder image: $IMGDIR"
 
 for f in boot.img rootfs.img; do
     [ -s "$IMGDIR/$f" ] || { echo "ERROR: $IMGDIR/$f tidak ada"; exit 1; }

@@ -14,7 +14,7 @@
 | `mount -o loop` | gagal (I/O error) → makanya pakai `mke2fs -d` |
 
 Kesimpulan: **tidak perlu PC, tidak perlu proot, tidak perlu TWRP.**
-Kernel + image dibangun native di Termux; flash lewat root `dd`.
+Kernel + image dibangun di GitHub Actions; flash lewat root `dd` di Termux.
 
 ## 1. Siapkan packages
 
