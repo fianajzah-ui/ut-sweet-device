@@ -37,7 +37,8 @@ echo "============================================================"
 read -r -p "Ketik YA (huruf besar) untuk lanjut: " jawab
 [ "$jawab" = "YA" ] || { echo "Dibatalkan."; exit 1; }
 
-su -c "dd if='$IMGDIR/rootfs.img' of='$UBUNTU_IMG' bs=4M status=progress"
-su -c "dd if='$IMGDIR/boot.img' of='$BOOT' bs=4M status=progress"
+# toybox dd (Termux) tidak punya `status=progress`, jadi pakai dd polos.
+su -c "dd if='$IMGDIR/rootfs.img' of='$UBUNTU_IMG' bs=4M"
+su -c "dd if='$IMGDIR/boot.img' of='$BOOT' bs=4M"
 su -c "sync"
 echo "Selesai. Ketik: su -c 'reboot'  (atau reboot dari menu power)"
