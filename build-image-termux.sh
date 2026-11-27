@@ -1,4 +1,4 @@
-#!/data/data/com.termux/files/usr/bin/bash
+#!/usr/bin/env bash
 # Bangun boot.img + rootfs.img untuk UT 24.04 (sweet) langsung di Termux.
 # Tidak butuh loop mount / sudo / PC.
 set -euo pipefail
