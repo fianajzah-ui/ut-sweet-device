@@ -78,9 +78,21 @@ echo "Membuat rootfs.img ($IMAGE_SIZE) dengan mke2fs -d ..."
 IMG="$OUT/rootfs.img"
 rm -f "$IMG"
 truncate -s "$IMAGE_SIZE" "$IMG"
-mke2fs -F -b 4096 -d "$STAGE" "$IMG"
+# Di GitHub Actions staging berisi direktori dengan mode ketat (mis. "void"),
+# jadi mke2fs perlu root untuk membacanya. Di Termux tetap pakai mke2fs biasa.
+run_priv() {
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@"
+    elif command -v sudo >/dev/null 2>&1; then
+        sudo "$@"
+    else
+        "$@"
+    fi
+}
+
+run_priv mke2fs -F -b 4096 -d "$STAGE" "$IMG"
 if dumpe2fs -h "$IMG" 2>/dev/null | grep -q orphan_file; then
-    tune2fs -O '^orphan_file' "$IMG" || true
+    run_priv tune2fs -O '^orphan_file' "$IMG" || true
 fi
 
 cp "$BOOT_FROM" "$OUT/boot.img"
