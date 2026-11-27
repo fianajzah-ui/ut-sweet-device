@@ -110,6 +110,31 @@ Kerangka port Xiaomi Halium 11 untuk referensi:
 
 ## 4. Build kernel + device tarball
 
+### Cara sekarang: GitHub Actions (build lokal di Termux sudah dihentikan)
+
+Workflow: `.github/workflows/build-sweet.yml`. Jalan otomatis saat `deviceinfo`,
+`sweet-stock.dtb`, script, atau workflow itu sendiri di-push ke `main`, dan bisa juga
+dijalankan manual:
+
+```bash
+gh workflow run build-sweet.yml --repo fianajzah-ui/ut-sweet-device
+gh run list --repo fianajzah-ui/ut-sweet-device --workflow build-sweet.yml
+gh run watch <RUN_ID> --exit-status --repo fianajzah-ui/ut-sweet-device
+```
+
+Artifact berisi `boot.img`, `rootfs.img`, dan `device_sweet.tar.xz`. Download dari
+Termux:
+
+```bash
+gh run download <RUN_ID> -R fianajzah-ui/ut-sweet-device \
+  -D ~/ut-sweet-build/images
+```
+
+Lalu lanjut ke langkah flash di bawah. Kalau kernel perlu diperbaiki, push ke branch
+`halium-11-sweet` lalu jalankan ulang workflow — runner akan mengambil branch terbaru.
+
+### Cara lokal di Termux (opsional, tidak dipakai sekarang)
+
 ```bash
 cd ~/ut-sweet-build/tools
 ./build.sh -b workdir
