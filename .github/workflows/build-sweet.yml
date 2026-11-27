@@ -1,0 +1,72 @@
+name: Build Ubuntu Touch 24.04 for sweet
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - deviceinfo
+      - sweet-stock.dtb
+      - build-image-termux.sh
+      - .github/workflows/build-sweet.yml
+
+permissions:
+  contents: read
+
+env:
+  BUILD_ROOT: ${{ github.workspace }}/ut-sweet-build
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout port files
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            git curl wget jq fakeroot e2fsprogs util-linux \
+            bc bison flex libncurses-dev xz-utils cpio python3 lz4
+
+      - name: Prepare build directory
+        run: |
+          mkdir -p "$BUILD_ROOT"
+          ln -sfn "$BUILD_ROOT" "$HOME/ut-sweet-build"
+          git clone --depth 1 \
+            https://gitlab.com/ubports/porting/community-ports/halium-generic-adaptation-build-tools.git \
+            "$BUILD_ROOT/tools"
+          cp deviceinfo sweet-stock.dtb "$BUILD_ROOT/tools/"
+          mkdir -p "$BUILD_ROOT/tools/workdir/downloads"
+
+      - name: Get kernel fork
+        run: |
+          git clone --depth 1 -b halium-11-sweet \
+            https://github.com/fianajzah-ui/android_kernel_xiaomi_sm6150.git \
+            "$BUILD_ROOT/tools/workdir/downloads/android_kernel_xiaomi_sm6150"
+
+      - name: Build kernel, boot.img and device tarball
+        run: |
+          cd "$BUILD_ROOT/tools"
+          ./build.sh -b workdir
+
+      - name: Build rootfs.img
+        run: |
+          cp build-image-termux.sh "$BUILD_ROOT/"
+          chmod +x "$BUILD_ROOT/build-image-termux.sh"
+          cd "$BUILD_ROOT"
+          ./build-image-termux.sh
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ut-sweet-24.04-${{ github.run_number }}
+          path: |
+            ${{ env.BUILD_ROOT }}/images/boot.img
+            ${{ env.BUILD_ROOT }}/images/rootfs.img
+            ${{ env.BUILD_ROOT }}/tools/out/device_sweet.tar.xz
+          if-no-files-found: error
+          retention-days: 30

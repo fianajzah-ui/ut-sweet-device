@@ -78,9 +78,9 @@ echo "Membuat rootfs.img ($IMAGE_SIZE) dengan mke2fs -d ..."
 IMG="$OUT/rootfs.img"
 rm -f "$IMG"
 truncate -s "$IMAGE_SIZE" "$IMG"
-"$PREFIX/bin/mke2fs" -F -b 4096 -d "$STAGE" "$IMG"
-if "$PREFIX/bin/dumpe2fs" -h "$IMG" 2>/dev/null | grep -q orphan_file; then
-    "$PREFIX/bin/tune2fs" -O '^orphan_file' "$IMG" || true
+mke2fs -F -b 4096 -d "$STAGE" "$IMG"
+if dumpe2fs -h "$IMG" 2>/dev/null | grep -q orphan_file; then
+    tune2fs -O '^orphan_file' "$IMG" || true
 fi
 
 cp "$BOOT_FROM" "$OUT/boot.img"
