@@ -1,0 +1,140 @@
+# UT 24.04 untuk Redmi Note 10 Pro (sweet) — Jalur Termux
+
+## Kenapa bisa di Termux (dicek langsung di HP kamu)
+
+| Pemeriksaan | Hasil |
+|---|---|
+| `uname -m` | `aarch64` |
+| Root KernelSU | `su -c id` → `uid=0(root) context=u:r:ksu:s0` |
+| Bootloader | unlocked (`ro.boot.flash.locked=0`) |
+| VNDK | `ro.vndk.version=30` → **Halium 11**, tanpa downgrade A11 |
+| Free space | ~61 GB |
+| Build tools UBports | **ada dukungan native aarch64/musl** (`AARCH64_HOST=true`, `linux_musl-arm64`) → cocok dengan Termux |
+| `mke2fs -d` | berhasil (bisa bikin rootfs.img **tanpa loop mount**) |
+| `mount -o loop` | gagal (I/O error) → makanya pakai `mke2fs -d` |
+
+Kesimpulan: **tidak perlu PC, tidak perlu proot, tidak perlu TWRP.**
+Kernel + image dibangun native di Termux; flash lewat root `dd`.
+
+## 1. Siapkan packages
+
+```bash
+pkg update
+pkg install clang llvm git wget curl jq fakeroot e2fsprogs util-linux ncurses-utils bc bison flex xz-utils python
+```
+
+`clang`, `llvm`, `e2fsprogs`, `util-linux`, `bc`, `bison`, `flex`, `xz-utils`, `python` sudah terpasang.
+
+## 2. boot.img — SUDAH DIDAPAT (tidak perlu download firmware 7 GB)
+
+Karena HP sudah root KernelSU, `boot.img` di-dump langsung dari partisi:
+
+```bash
+su -c 'dd if=/dev/block/bootdevice/by-name/boot of=$HOME/boot_sweet.img bs=4M'
+python3 $HOME/unpack_bootimg.py --boot_img $HOME/boot_sweet.img --out $HOME/boot_sweet_out
+```
+
+Hasil dump (sudah dipakai di `deviceinfo`):
+
+| Parameter | Nilai |
+|---|---|
+| `boot magic` | `ANDROID!` |
+| kernel size | 14405656 |
+| kernel load address | `0x00008000` |
+| ramdisk load address | `0x01000000` |
+| second load address | `0x00000000` |
+| kernel tags / dtb address | `0x00000100` / `0x001f00000` |
+| page size | `4096` |
+| os version / patch | `13.0.0` / `2023-02` |
+| header version | `2` |
+| dtb size | 344721 |
+
+Boot image: 128 MB, md5 `dbfee80cbd3cb1edb060c21020482262`.
+Cmdline stock dipakai + `console=tty0` + `systemd.unified_cgroup_hierarchy=0`.
+`systempart` sengaja tidak dipakai.
+
+Defconfig kernel yang benar: **`sweet_user_defconfig`** (ada di repo crdroid branch `11.0-20211214`).
+
+## 3. Repositori
+
+```bash
+mkdir -p ~/ut-sweet-build && cd ~/ut-sweet-build
+git clone https://gitlab.com/ubports/porting/community-ports/halium-generic-adaptation-build-tools.git tools
+cd tools
+# build.sh akan clone kernel sendiri dari deviceinfo_kernel_source,
+# jadi tidak perlu clone kernel manual ke sini.
+```
+
+Fork **sudah dibuat**: `https://github.com/fianajzah-ui/android_kernel_xiaomi_sm6150`
+(dari `crdroidandroid/android_kernel_xiaomi_sm6150`).
+
+Clone kerja ada di `ut-sweet-port/kernel-sm7150` (branch asal `11.0-20211214`).
+`build.sh` nanti otomatis meng-clone fork ini lagi ke `workdir/downloads/` dari
+`deviceinfo_kernel_source` + `deviceinfo_kernel_source_branch`, jadi commit/push di
+branch `halium-11-sweet` langsung dipakai build.
+Setelah clone selesai:
+
+```bash
+cd ~/ut-sweet-port/kernel-sm7150
+cp ../halium.config arch/arm64/configs/halium.config
+git checkout -b halium-11-sweet
+git add arch/arm64/configs/halium.config
+git commit -m "kernel: add halium.config for Ubuntu Touch 24.04 (sweet)"
+git push -u origin halium-11-sweet
+```
+
+Branch `halium-11-sweet` itulah yang dipakai di `deviceinfo_kernel_source_branch`.
+Kalau nanti ada yang perlu diperbaiki (defconfig, dtb, panel, dll), commit saja ke branch ini
+lalu `git push` — build tools akan otomatis pakai versi terbaru.
+
+Salin `deviceinfo` dari folder ini ke root `tools/`. Semua TODO sudah terisi.
+
+Kerangka port Xiaomi Halium 11 untuk referensi:
+`https://gitlab.com/ubports/porting/community-ports/android11/xiaomi-redmi-note-10s/xiaomi-rosemary`
+
+## 4. Build kernel + device tarball
+
+```bash
+cd ~/ut-sweet-build/tools
+./build.sh -b workdir
+```
+
+Di aarch64, script otomatis memakai clang native arm64 + build-tools `linux_musl-arm64`.
+Hasil: `out/device_sweet.tar.xz` dan `workdir/tmp/partitions/boot.img`.
+
+## 5. Build rootfs.img (tanpa loop mount)
+
+```bash
+cd ~/ut-sweet-port
+chmod +x build-image-termux.sh flash-termux.sh
+./build-image-termux.sh
+```
+
+Script ini mendownload rootfs **24.04-2.x** + Halium GSI **11.0**, menumpuk device tarball,
+lalu membuat `rootfs.img` memakai `mke2fs -d` (teruji di HP kamu).
+
+Hasil: `~/ut-sweet-build/images/boot.img` dan `rootfs.img`.
+
+## 6. Flash dari Termux
+
+```bash
+./flash-termux.sh
+```
+
+Script hanya menimpa `boot` dan menulis `/data/ubuntu.img`.
+`system`, `vendor`, `product` Android **tidak disentuh** — jadi jalur kembali masih ada.
+
+## 7. Kalau belum boot
+
+- Cek `dmesg | tail` lewat `su`.
+- Pastikan boot.img < 128 MB (ukuran partisi boot kamu `134217728` byte).
+- Pastikan `console=tty0` masih ada di cmdline.
+- Kalau bootloader menolak os-version, coba `deviceinfo_bootimg_os_version="13"` (dari boot.img stok) lalu build ulang.
+- Patch khusus sweet (vibrator aw8624, cutout, baterai) ada di
+  `https://github.com/CraftParking/ubuntu-touch-sweetin` — tapi itu untuk UT 16.04/Unity8,
+  harus disesuaikan ke Lomiri 24.04.
+
+## Referensi
+
+- https://docs.ubports.com/en/latest/porting/build_and_boot/standalone_kernel_build.html
+- https://docs.ubports.com/en/latest/porting/build_and_boot/standalone_kernel_install.html
