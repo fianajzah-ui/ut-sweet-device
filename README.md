@@ -57,6 +57,10 @@ Defconfig kernel yang benar: **`sweet_user_defconfig`** (ada di repo crdroid bra
 
 ## 3. Repositori
 
+Semua file port (`deviceinfo`, `halium.config`, script build/flash) juga saya simpan di
+repo milikmu: `https://github.com/fianajzah-ui/ut-sweet-device` (branch `main`).
+Kalau ada yang perlu diperbaiki, edit di sana lalu `git commit` + `git push`.
+
 ```bash
 mkdir -p ~/ut-sweet-build && cd ~/ut-sweet-build
 git clone https://gitlab.com/ubports/porting/community-ports/halium-generic-adaptation-build-tools.git tools
