@@ -91,7 +91,15 @@ Branch `halium-11-sweet` itulah yang dipakai di `deviceinfo_kernel_source_branch
 Kalau nanti ada yang perlu diperbaiki (defconfig, dtb, panel, dll), commit saja ke branch ini
 lalu `git push` — build tools akan otomatis pakai versi terbaru.
 
-Salin `deviceinfo` dari folder ini ke root `tools/`. Semua TODO sudah terisi.
+Salin `deviceinfo` **dan** `sweet-stock.dtb` dari folder ini ke root `tools/`
+sebelum build:
+
+```bash
+cp ~/ut-sweet-port/deviceinfo ~/ut-sweet-port/sweet-stock.dtb ~/ut-sweet-build/tools/
+```
+
+`deviceinfo_bootimg_prebuilt_dtb="sweet-stock.dtb"` dipakai karena boot header v2
+wajib membawa DTB; memakai DTB stock membuat vendor Android 13 tetap cocok.
 
 Kerangka port Xiaomi Halium 11 untuk referensi:
 `https://gitlab.com/ubports/porting/community-ports/android11/xiaomi-redmi-note-10s/xiaomi-rosemary`
