@@ -56,6 +56,15 @@ echo "== Siapkan staging rootfs =="
 "${SUDO[@]}" mkdir -p "$ROOTFS_DIR"
 "${SUDO[@]}" tar --numeric-owner -xzf "$BASE_ARCHIVE" -C "$ROOTFS_DIR"
 
+# Ubuntu Base hanya membawa direktori /dev kosong. Tanpa /dev/null, apt-key
+# gagal dan apt mengira gpgv tidak terpasang walau biner gpgv ada di base.
+for node in null:1:3:666 zero:1:5:666 random:1:8:444 urandom:1:9:666; do
+    name=${node%%:*}; rest=${node#*:}; maj=${rest%%:*}; rest=${rest#*:}
+    min=${rest%%:*}; mode=${rest#*:}
+    "${SUDO[@]}" rm -f "$ROOTFS_DIR/dev/$name"
+    "${SUDO[@]}" mknod -m "$mode" "$ROOTFS_DIR/dev/$name" c "$maj" "$min"
+done
+
 "${SUDO[@]}" mkdir -p \
     "$ROOTFS_DIR/etc/apt/sources.list.d" \
     "$ROOTFS_DIR/etc/apt/preferences.d" \
@@ -110,6 +119,7 @@ echo "== Install paket UT mainline =="
 set -eux
 export DEBIAN_FRONTEND=noninteractive
 export DEBCONF_NONINTERACTIVE_SEEN=true
+command -v gpgv >/dev/null || { echo "gpgv tidak ditemukan di rootfs" >&2; exit 1; }
 apt-get update
 # apt-get update bisa "sukses" walau semua indeks gagal diunduh. Pastikan
 # paket UT benar-benar terlihat sebelum melanjutkan.
