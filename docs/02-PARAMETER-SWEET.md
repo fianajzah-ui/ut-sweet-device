@@ -69,7 +69,7 @@ Lihat `configs/boot/cmdline.txt`:
 ```
 console=tty0 rw init=/init root=/dev/ram0 rootwait loop.max_part=0 \
 utroot=LABEL=UTROOT:/ubuntu.img utroot_fallback=/dev/mmcblk0p1:/ubuntu.img \
-utroot_fstype=auto utroot_opts=ro \
+utroot_fstype=auto utroot_opts=rw \
 androidboot.hardware=qcom androidboot.device=sweet
 ```
 

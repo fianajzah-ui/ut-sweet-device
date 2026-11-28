@@ -27,7 +27,9 @@ python3 "$ROOT_DIR/scripts/make_bootimg.py" \
     --ramdisk-addr "$BOOT_RAMDISK_ADDR" \
     --second-addr "$BOOT_SECOND_ADDR" \
     --tags-addr "$BOOT_TAGS_ADDR" \
-    --dtb-addr "$BOOT_DTB_ADDR"
+    --dtb-addr "$BOOT_DTB_ADDR" \
+    --os-version "$BOOT_OS_VERSION" \
+    --max-size "$BOOT_PARTITION_SIZE"
 
 python3 - "$ROOT_DIR" "$ARTIFACT_DIR" <<'PY'
 import hashlib, json, os, sys

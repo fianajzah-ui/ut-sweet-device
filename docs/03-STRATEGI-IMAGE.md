@@ -49,14 +49,16 @@ Jika nanti mau mencoba jalur `/data`, itu perlu pekerjaan tambahan:
 
 ## Pembawa yang disarankan
 
-1. **microSD** (`/dev/mmcblk0p1` saat Android): diformat ext4/F2FS/exFAT dengan
-   label `UTROOT`, berisi `/ubuntu.img`.
+1. **microSD** (`/dev/mmcblk0p1` saat Android): diformat ext4/F2FS dengan
+   label `UTROOT`, berisi `/ubuntu.img`. exFAT tidak disarankan karena modulnya
+   ada di dalam `/ubuntu.img` dan initramfs tidak membawa `/lib/modules`.
 2. Alternatif: partisi baru di microSD atau partisi kosong yang tidak dipakai
    Android — tetap tidak menyentuh partisi Android.
 
 Karena label dipakai di cmdline (`LABEL=UTROOT`), initramfs memanggil
-`blkid -L UTROOT` dari busybox-static. Jika labeling belum terlihat saat boot,
-initramfs sekarang otomatis mencoba fallback berikut (tanpa mengubah cmdline):
+`blkid` BusyBox tanpa opsi util-linux (`-L/-U/-p` tidak didukung) lalu
+mencocokkan teks `LABEL="UTROOT"`. Jika labeling belum terlihat saat boot,
+initramfs otomatis mencoba fallback berikut (tanpa mengubah cmdline):
 
 ```
 utroot_fallback=/dev/mmcblk0p1:/ubuntu.img

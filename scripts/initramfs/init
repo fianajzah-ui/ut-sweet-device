@@ -15,14 +15,27 @@ fail() {
 
 resolve_dev() {
     case "$1" in
-        LABEL=*)
-            blkid -L "${1#LABEL=}" 2>/dev/null
-            ;;
-        UUID=*)
-            blkid -U "${1#UUID=}" 2>/dev/null
+        LABEL=*|UUID=*)
+            # BusyBox blkid tidak mendukung -L/-U/-p/-t/-o/-s seperti
+            # util-linux. Parse keluaran teksnya: /dev/xxx: LABEL="..." ...
+            key=${1%%=*}
+            val=${1#*=}
+            blkid 2>/dev/null | {
+                while IFS= read -r line; do
+                    case "$line" in
+                        *"$key=\"$val\""*)
+                            printf '%s\n' "${line%%:*}"
+                            exit 0
+                            ;;
+                    esac
+                done
+                exit 1
+            }
             ;;
         PARTUUID=*)
-            blkid -p -t "PARTUUID=${1#PARTUUID=}" -o value -s DEVNAME 2>/dev/null
+            # BusyBox blkid tidak melaporkan PARTUUID. Gagalkan saja supaya
+            # kandidat fallback dipakai; jangan menebak nama device.
+            return 1
             ;;
         *)
             printf '%s' "$1"
@@ -56,7 +69,7 @@ try_root() {
 
     echo "UT-INITRAMFS: coba $sdev ($dev) -> $IMGPATH"
 
-    mount -t "$UTFSTYPE" -o "$UTOPTS" "$dev" /run/utroot 2>/dev/null || return 1
+    mount -t "$UTFSTYPE" -o "$UTOPTS" "$dev" /run/utroot || return 1
     UMOUNT_CARRIER=1
 
     if [ ! -f "$IMGPATH" ]; then
@@ -77,7 +90,7 @@ try_root() {
         return 1
     }
 
-    mount -o rw "$LOOP_DEV" /newroot 2>/dev/null || {
+    mount -o rw "$LOOP_DEV" /newroot || {
         echo "UT-INITRAMFS: gagal mount rootfs image"
         cleanup_failed_try
         return 1

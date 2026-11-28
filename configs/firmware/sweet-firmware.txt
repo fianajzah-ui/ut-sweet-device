@@ -17,7 +17,7 @@ modemr.jsn
 modemuw.jsn
 venus.mbn
 wlanmdsp.mbn
-a615_zap.mbn
+# a615_zap.mbn TIDAK berasal dari repo sweet; lihat blok GPU di bawah.
 modem_pr/
 
 # ZAP shader GPU berasal dari repo terpisah:

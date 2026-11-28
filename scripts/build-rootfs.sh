@@ -38,10 +38,18 @@ ROOTFS_PACKAGES=(
 mkdir -p "$WORK_DIR" "$ARTIFACT_DIR"
 
 echo "== Unduh Ubuntu Base $UBUNTU_BASE_VERSION =="
-BASE_ARCHIVE="$WORK_DIR/ubuntu-base-$UBUNTU_BASE_VERSION-arm64.tar.gz"
+# Nama berkas HARUS sama dengan entri di SHA256SUMS Ubuntu
+# (...-base-arm64.tar.gz). Nama lama tanpa "-base" membuat --ignore-missing
+# tidak memverifikasi apa pun, sehingga checksum efektifnya mati.
+BASE_ARCHIVE="$WORK_DIR/ubuntu-base-${UBUNTU_BASE_VERSION}-base-arm64.tar.gz"
 [ -f "$BASE_ARCHIVE" ] || curl -fsSL -o "$BASE_ARCHIVE" "$UBUNTU_BASE_URL"
+printf '%s  %s\n' "$UBUNTU_BASE_SHA256" "$BASE_ARCHIVE" | sha256sum --check -
 curl -fsSL -o "$WORK_DIR/SHA256SUMS" "$UBUNTU_BASE_SHA256_URL"
-(cd "$WORK_DIR" && sha256sum --check --ignore-missing SHA256SUMS)
+grep -F "ubuntu-base-${UBUNTU_BASE_VERSION}-base-arm64.tar.gz" \
+    "$WORK_DIR/SHA256SUMS" >/dev/null || {
+    echo "entri Ubuntu Base tidak ada di SHA256SUMS resmi" >&2
+    exit 1
+}
 
 echo "== Siapkan staging rootfs =="
 "${SUDO[@]}" rm -rf "$ROOTFS_DIR"
@@ -64,7 +72,7 @@ echo "== Siapkan staging rootfs =="
 deb http://ports.ubuntu.com/ubuntu-ports noble main restricted universe multiverse
 deb http://ports.ubuntu.com/ubuntu-ports noble-updates main restricted universe multiverse
 deb http://ports.ubuntu.com/ubuntu-ports noble-backports main restricted universe multiverse
-deb http://security.ubuntu.com/ubuntu-ports noble-security main restricted universe multiverse
+deb http://ports.ubuntu.com/ubuntu-ports noble-security main restricted universe multiverse
 deb http://repo.ubports.com/ 24.04-2.x main
 EOF
 
@@ -102,9 +110,9 @@ echo "== Firmware sweet =="
 # Jalur ini harus sama persis dengan firmware-name di DTS sweet v6.13.4:
 #   qcom/sm7150/sweet/{adsp,cdsp,ipa_fws,modem,venus,wlanmdsp}...
 FWDIR="$ROOTFS_DIR/lib/firmware/$FIRMWARE_INSTALL_DIR"
-find "$FIRMWARE_DIR" -maxdepth 1 -type f \( -name '*.mbn' -o -name '*.jsn' \) \
+"${SUDO[@]}" find "$FIRMWARE_DIR" -maxdepth 1 -type f \( -name '*.mbn' -o -name '*.jsn' \) \
     -exec cp -a {} "$FWDIR/" \;
-[ -d "$FIRMWARE_DIR/modem_pr" ] && cp -a "$FIRMWARE_DIR/modem_pr" "$FWDIR/"
+[ -d "$FIRMWARE_DIR/modem_pr" ] && "${SUDO[@]}" cp -a "$FIRMWARE_DIR/modem_pr" "$FWDIR/"
 
 # ZAP shader GPU: DTS memakai qcom/sm7150/sweet/a615_zap.mbn. Referensi
 # postmarketOS juga memasang salinan legacy di qcom/a615_zap.mbn.
@@ -140,12 +148,34 @@ echo "== Overlay berkas konfigurasi =="
 "${SUDO[@]}" cp "$ROOT_DIR/configs/deviceinfo/sweet.yaml" \
     "$ROOTFS_DIR/etc/deviceinfo/devices/sweet.yaml"
 
+# File overlay di checkout bisa 0600 / owner uid Termux. cp -a mempertahankan
+# itu, jadi service non-root tidak bisa membaca deviceinfo/UCM/hosts.
+# mke2fs -E root_owner hanya mengatur owner direktori root, bukan isi tree.
+"${SUDO[@]}" chroot "$ROOTFS_DIR" /bin/bash -c '
+set -e
+PERM_PATHS=(
+    /etc/default/gpsd /etc/default/locale /etc/deviceinfo
+    /etc/hostname /etc/hosts /etc/lightdm/lightdm.conf.d
+    /etc/modules-load.d /etc/netplan
+    /lib/systemd/system/lomiri-location-service.service.d
+    /usr/share/alsa/ucm2/Xiaomi /usr/share/alsa/ucm2/conf.d/sm8250
+    /usr/share/repowerd/device-configs
+)
+for p in "${PERM_PATHS[@]}"; do chown -R root:root "$p"; done
+find "${PERM_PATHS[@]}" -type d -exec chmod 0755 {} +
+find "${PERM_PATHS[@]}" -type f -exec chmod 0644 {} +
+'
+
 echo "== User phablet & grup UT =="
 "${SUDO[@]}" chroot "$ROOTFS_DIR" /bin/bash -c '
 set -eux
 USER=phablet
 id -u "$USER" >/dev/null 2>&1 || adduser --gecos Ubuntu --disabled-password --uid 32011 "$USER"
 passwd -d "$USER"
+# User sistem 1000/1001 tidak boleh muncul di greeter Lomiri.
+# Perhatikan quoting: blok chroot ini dibungkus single quote, jadi regex
+# memakai double quote dengan backslash ganda agar \1 sampai ke sed.
+sed -i -E "s/^(UID_MIN[[:space:]]+).*/\\11002/" /etc/login.defs
 id -u system >/dev/null 2>&1 || adduser --gecos system --no-create-home --disabled-login --disabled-password --uid 1000 system
 id -u radio >/dev/null 2>&1 || adduser --gecos radio --no-create-home --disabled-login --disabled-password --uid 1001 radio
 
@@ -188,6 +218,9 @@ usermod -a -G tty,sudo,adm,dialout,cdrom,plugdev,audio,dip,video,gps,radio,bluet
 
 grep -q '^VARIANT=' /etc/os-release || echo "VARIANT=Touch" >> /etc/os-release
 grep -q '^VARIANT_ID=' /etc/os-release || echo "VARIANT_ID=touch" >> /etc/os-release
+mkdir -p "/home/$USER/Music" "/home/$USER/Pictures" "/home/$USER/Videos" \
+    "/home/$USER/Downloads" "/home/$USER/Documents"
+chown -R 32011:32011 "/home/$USER"
 touch /.writable_image
 '
 
@@ -205,6 +238,6 @@ IMAGE="$ARTIFACT_DIR/ubuntu.img"
 # Sengaja memakai mke2fs -d, bukan loop mount.
 "${SUDO[@]}" mke2fs -q -F -t ext4 -b 4096 -L UTROOT \
     -E root_owner=0:0 -d "$ROOTFS_DIR" "$IMAGE"
-"${SUDO[@]}" e2fsck -fy "$IMAGE" >/dev/null || true
+"${SUDO[@]}" e2fsck -fy "$IMAGE" >/dev/null
 
 echo "rootfs image: $IMAGE"
