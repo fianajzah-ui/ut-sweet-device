@@ -50,6 +50,15 @@ Modul yang dibutuhkan untuk menemukan dan mounting root dibuat `=y`:
 
 Jadi initramfs hanya butuh busybox dan tidak perlu `modprobe`/`udev`.
 
+Untuk driver di luar jalur boot, base kernel config disalin dari konfigurasi
+lengkap referensi sweet postmarketOS pada versi kernel yang sama persis
+(`configs/kernel/sm7150-pmos-6.13.4.config`, SHA256 dipin di `configs/pins.env`).
+Fragment UT hanya menimpa opsi yang berkaitan dengan `ubuntu.img`/initramfs dan
+menegaskan opsi yang mudah terlewat (ATH10K_SNOC, QRTR_MHI, audio sm8250,
+haptics, RMTFS). Ini memastikan WiFi, modem, audio, NFC, GPS, sensor, kamera,
+dan video memakai driver yang sudah teruji di device yang sama—tanpa memakai
+rootfs postmarketOS.
+
 ## Dua deviceinfo
 
 1. **Build-time deviceinfo** (shell) milik `ut-build-tools`: berisi

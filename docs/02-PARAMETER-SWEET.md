@@ -88,8 +88,8 @@ Catatan:
 | Panel | `CONFIG_DRM_PANEL_K6_38_0C_0A=m`, `mdss,k6-38-0c-0a-dsc` |
 | Touch | Goodix `gt9896`, `i2c7@5d`, `CONFIG_TOUCHSCREEN_GOODIX_GTX8=m` |
 | GPU | Adreno 615, zap `qcom/sm7150/sweet/a615_zap.mbn`, DRM MSM + Freedreno |
-| WiFi | ATH10K SNOC/`CONFIG_ATH10K=y`, QRTR |
-| Audio | `CONFIG_SND_SOC_AW88261=m` |
+| WiFi | ATH10K SNOC (`CONFIG_ATH10K_SNOC=m`), QRTR SMD/MHI |
+| Audio | `CONFIG_SND_SOC_AW88261=m` + kartu `qcom,sm8250-sndcard` |
 | Haptics | AW8624 (`aw8624`) |
 | NFC | NXP NCI I2C, `CONFIG_NFC_NXP_NCI_I2C=m` |
 | Battery | `CONFIG_BATTERY_QCOM_QG=m`, `CONFIG_BATTERY_BQ27XXX=m` |
@@ -102,9 +102,25 @@ Catatan:
 
 Repo pin:
 `sm7150-mainline/firmware-xiaomi-sweet@cdd8f9cc9fb0d7dab478a2469dc6bf0dbc65155e`
+(checksum SHA512 diverifikasi saat build).
 
-File flat: `adsp.mbn`, `adspr.jsn`, `adsps.jsn`, `adspua.jsn`, `cdsp.mbn`,
-`ipa_fws.mbn`, `modem.mbn`, `modemr.jsn`, `modemuw.jsn`, `venus.mbn`,
-`wlanmdsp.mbn`, plus direktori `modem_pr/`.
+DTS v6.13.4 meminta path persis:
 
-Semua disalin ke `/lib/firmware` di dalam `ubuntu.img`.
+```
+/lib/firmware/qcom/sm7150/sweet/
+  adsp.mbn  adspr.jsn  adsps.jsn  adspua.jsn
+  cdsp.mbn  ipa_fws.mbn  modem.mbn  modemr.jsn  modemuw.jsn
+  venus.mbn  wlanmdsp.mbn  a615_zap.mbn  modem_pr/
+```
+
+`a615_zap.mbn` berasal dari repo terpisah
+`sm7150-mainline/firmware-adreno-gpu@bad0fd43728e8e2efd92e4b13f270bb27aa68272`
+dan juga disalin ke `/lib/firmware/qcom/a615_zap.mbn` untuk kompatibilitas
+legacy seperti referensi postmarketOS.
+
+WiFi ath10k WCN3990 dan microcode GPU `a630_gmu.bin.zst` /
+`a630_sqe.fw.zst` berasal dari paket Ubuntu noble `linux-firmware` yang
+dipasang di rootfs. Kernel sudah mengaktifkan `FW_LOADER_COMPRESS_ZSTD=y`,
+jadi berkas `.zst` bisa dimuat langsung.
+
+Semua berada di dalam `ubuntu.img`, bukan di partisi vendor/system Android.

@@ -81,7 +81,10 @@ Ukuran default: 6144 MiB. Bila staging rootfs lebih besar, naikkan
 - Ubuntu Base `24.04.3` arm64.
 - Apt kanal UBports `24.04-2.x` dengan pin prioritas 2001.
 - `ubuntu-touch-mainline` + `ubuntu-touch-core-mainline` (bukan `android9plus`).
-- `gpsd`, `nfcd`, `sensorfw-qt5`, `hfd-service`, Mesa, WiFi tools.
+- `gpsd`, `nfcd`, `sensorfw-qt5`, `hfd-service`, `upower`, Mesa, WiFi tools.
+- `linux-firmware` noble (ath10k WCN3990 + microcode a630) dan firmware sweet
+  mainline yang checksum-nya diverifikasi.
+- Overlay device-specific: sensorfw, repowerd, gpsd, location service, UCM audio.
 - Modul kernel dari build yang sama persis.
 - Firmware sweet di `/lib/firmware`.
 - Runtime deviceinfo YAML di `/etc/deviceinfo/devices/sweet.yaml`.

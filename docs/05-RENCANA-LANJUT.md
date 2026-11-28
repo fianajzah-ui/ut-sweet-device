@@ -38,13 +38,18 @@ Urutan yang disarankan setelah boot dasar:
 
 1. DRM/FB + panel + touch (Lomiri tampil, input hidup).
 2. WiFi ATH10K + `wpa_supplicant`/NetworkManager.
-3. Baterai + `repowerd`/`upower`.
-4. Audio AW88261 + UCM.
-5. NFC NXP + `nfcd`.
-6. GPS `gpsd` + QRTR/GNSS.
-7. Modem: remoteproc + QRTR + MHI + `ofono`.
-8. Kamera CAMSS/V4L2 + Venus.
-9. Sensor IIO + `sensorfw-qt5`.
+3. Baterai + `repowerd`/`upower` (config sweet sudah disediakan).
+4. Audio AW88261 + UCM2 (config sweet adaptasi dari tucana).
+5. NFC NXP + `nfcd` — **plugin kernel-NCI belum tersedia**; jangan pakai
+   `nfcd-binder-plugin` (itu jalur Halium/binder).
+6. GPS `gpsd` + QRTR/GNSS — `DEVICES` sengaja kosong sampai node NMEA nyata
+   muncul.
+7. Modem: remoteproc + QRTR + MHI + `ofono` — jangan salin `enable-modem`
+   PinePhone (AT-command EG25).
+8. Kamera CAMSS/V4L2 + Venus — DTS belum punya node sensor, userspace kamera
+   belum didukung.
+9. Sensor IIO + `sensorfw-qt5` — `input_match` perlu diisi setelah nama IIO
+   terlihat di sysfs.
 10. Haptics + `hfd-service`.
 
 ## 5. Yang bukan target

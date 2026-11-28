@@ -1,8 +1,11 @@
-# Sumber firmware mainline sweet (commit dipin, bukan branch).
+# Sumber firmware mainline sweet (commit dipin + checksum, bukan branch).
 repo=https://github.com/sm7150-mainline/firmware-xiaomi-sweet.git
 ref=cdd8f9cc9fb0d7dab478a2469dc6bf0dbc65155e
+sha512=b916f8761cf3e3390bdc4131125a65b808c9e46b6c5937196d8ab7c76ddc8f0923ba4f311cf11ba2ba0b41fd6d877282eeda66f5f787a4f4e0a2247390f6545f
 
-# File flat yang disalin ke /lib/firmware di rootfs:
+# Semua berkas di bawah dipasang ke:
+#   /lib/firmware/qcom/sm7150/sweet/
+# sesuai firmware-name di sm7150-xiaomi-sweet.dts v6.13.4.
 adsp.mbn
 adspr.jsn
 adsps.jsn
@@ -14,9 +17,26 @@ modemr.jsn
 modemuw.jsn
 venus.mbn
 wlanmdsp.mbn
-
-# Direktori konfigurasi modem; disalin utuh ke /lib/firmware/modem_pr:
+a615_zap.mbn
 modem_pr/
+
+# ZAP shader GPU berasal dari repo terpisah:
+repo=https://github.com/sm7150-mainline/firmware-adreno-gpu.git
+ref=bad0fd43728e8e2efd92e4b13f270bb27aa68272
+sha512=93a57ec896c35537587190e2da7c6e97025e8df90603b6bc5309d24404bf96cdf54187ebd53c6006d5772adf152a09e0e7c1b3481f5cfe48a0b6f1bfc8c0ac1a
+file=a615_zap.mbn
+install=qcom/sm7150/sweet/a615_zap.mbn
+install-legacy=qcom/a615_zap.mbn
+
+# WiFi ath10k WCN3990 (driver ATH10K_SNOC) diambil dari paket Ubuntu noble
+# linux-firmware; kernel v6.13.4 sudah punya FW_LOADER_COMPRESS_ZSTD=y.
+#   /lib/firmware/ath10k/WCN3990/hw1.0/firmware-5.bin.zst
+#   /lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin.zst
+#   /lib/firmware/ath10k/WCN3990/hw1.0/wlanmdsp.mbn.zst
+
+# Microcode GPU Adreno dari paket yang sama:
+#   /lib/firmware/qcom/a630_gmu.bin.zst
+#   /lib/firmware/qcom/a630_sqe.fw.zst
 
 # Catatan: jangan mengambil firmware dari partisi vendor/system Android.
 # Android tetap utuh; firmware di atas adalah salinan referensi mainline.

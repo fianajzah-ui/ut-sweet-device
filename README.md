@@ -17,9 +17,9 @@ Xiaomi Redmi Note 10 Pro / `sweet` tanpa menyentuh partisi perangkat.
 
 | Aspek | Keputusan |
 |---|---|
-| Kernel | `sm7150-mainline/linux` pin `v6.13.4` / commit `641573a6...` |
+| Kernel | `sm7150-mainline/linux` pin `v6.13.4` / commit `641573a6...`; base config lengkap referensi sweet dari postmarketOS |
 | DTS | `qcom/sm7150-xiaomi-sweet`, model `Xiaomi Redmi Note 10 Pro` |
-| Firmware | `sm7150-mainline/firmware-xiaomi-sweet` pin `cdd8f9cc...` |
+| Firmware | sweet `cdd8f9cc...` + GPU ZAP `bad0fd43...` + `linux-firmware` noble untuk ath10k/a630 |
 | Rootfs | Ubuntu Base 24.04.3 + `ubuntu-touch-mainline` / `ubuntu-touch-core-mainline` |
 | Paket UT | kanal apt UBports `24.04-2.x`, **bukan** artifact `android9plus` |
 | Image root | `ubuntu.img` (ext4, label `UTROOT`) — **bukan** `systempart` |
@@ -40,8 +40,9 @@ configs/
   boot/cmdline.txt               cmdline boot mainline
   deviceinfo/sweet.yaml          runtime libdeviceinfo YAML
   firmware/sweet-firmware.txt    daftar firmware sweet
-  kernel/sm7150-ut.fragment      opsi kernel tambahan
-rootfs-overlay/                  berkas konfigurasi yang disalin ke rootfs
+  kernel/sm7150-pmos-6.13.4.config  base driver sweet (referensi postmarketOS)
+  kernel/sm7150-ut.fragment      override UT / initramfs
+rootfs-overlay/                  sensorfw, repowerd, gpsd, location, UCM audio
 scripts/                         build, initramfs, bootimg, preflight
 .github/workflows/                GitHub Actions (manual, artifact-only)
 docs/                             keputusan, parameter, dan rencana lanjutan

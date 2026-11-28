@@ -28,6 +28,9 @@ ROOTFS_PACKAGES=(
     libgl1-mesa-dri
     busybox-static
     e2fsprogs
+    linux-firmware
+    alsa-ucm-conf
+    upower
     wireless-tools
     wpasupplicant
 )
@@ -50,7 +53,11 @@ echo "== Siapkan staging rootfs =="
     "$ROOTFS_DIR/etc/apt/preferences.d" \
     "$ROOTFS_DIR/etc/apt/trusted.gpg.d" \
     "$ROOTFS_DIR/etc/deviceinfo/devices" \
-    "$ROOTFS_DIR/lib/firmware" \
+    "$ROOTFS_DIR/etc/deviceinfo/sensorfw" \
+    "$ROOTFS_DIR/usr/share/repowerd/device-configs" \
+    "$ROOTFS_DIR/lib/systemd/system/lomiri-location-service.service.d" \
+    "$ROOTFS_DIR/lib/firmware/$FIRMWARE_INSTALL_DIR" \
+    "$ROOTFS_DIR/lib/firmware/$GPUQCOM_FW_DIR" \
     "$ROOTFS_DIR/boot/dtbs/qcom"
 
 "${SUDO[@]}" tee "$ROOTFS_DIR/etc/apt/sources.list" >/dev/null <<'EOF'
@@ -90,15 +97,32 @@ apt-get -y --no-install-recommends install "$@"
 ' bash "${ROOTFS_PACKAGES[@]}"
 
 echo "== Firmware sweet =="
-if [ ! -d "$FIRMWARE_DIR/.git" ]; then
-    git clone --filter=blob:none "$FIRMWARE_REPO" "$FIRMWARE_DIR"
-fi
-cd "$FIRMWARE_DIR"
-git fetch --depth 1 origin "$FIRMWARE_REF"
-git checkout --detach "$FIRMWARE_REF"
-find . -maxdepth 1 -type f \( -name '*.mbn' -o -name '*.jsn' \) \
-    -exec cp -a {} "$ROOTFS_DIR/lib/firmware/" \;
-[ -d modem_pr ] && cp -a modem_pr "$ROOTFS_DIR/lib/firmware/"
+"$ROOT_DIR/scripts/fetch-firmware.sh"
+
+# Jalur ini harus sama persis dengan firmware-name di DTS sweet v6.13.4:
+#   qcom/sm7150/sweet/{adsp,cdsp,ipa_fws,modem,venus,wlanmdsp}...
+FWDIR="$ROOTFS_DIR/lib/firmware/$FIRMWARE_INSTALL_DIR"
+find "$FIRMWARE_DIR" -maxdepth 1 -type f \( -name '*.mbn' -o -name '*.jsn' \) \
+    -exec cp -a {} "$FWDIR/" \;
+[ -d "$FIRMWARE_DIR/modem_pr" ] && cp -a "$FIRMWARE_DIR/modem_pr" "$FWDIR/"
+
+# ZAP shader GPU: DTS memakai qcom/sm7150/sweet/a615_zap.mbn. Referensi
+# postmarketOS juga memasang salinan legacy di qcom/a615_zap.mbn.
+"${SUDO[@]}" cp -a "$GPUFW_DIR/a615_zap.mbn" "$FWDIR/a615_zap.mbn"
+"${SUDO[@]}" cp -a "$GPUFW_DIR/a615_zap.mbn" \
+    "$ROOTFS_DIR/lib/firmware/$GPUQCOM_FW_DIR/a615_zap.mbn"
+
+# WiFi ath10k WCN3990 dan microcode a630 berasal dari paket linux-firmware
+# Ubuntu noble (sudah diinstal di atas). Pastikan berkas intinya ada.
+for f in \
+    "$ROOTFS_DIR/lib/firmware/$ATH10K_FW_DIR/firmware-5.bin.zst" \
+    "$ROOTFS_DIR/lib/firmware/$ATH10K_FW_DIR/board-2.bin.zst" \
+    "$ROOTFS_DIR/lib/firmware/$GPUQCOM_FW_DIR/a630_gmu.bin.zst" \
+    "$ROOTFS_DIR/lib/firmware/$GPUQCOM_FW_DIR/a630_sqe.fw.zst"; do
+    [ -f "$f" ] || { echo "firmware dari linux-firmware hilang: $f" >&2; exit 1; }
+done
+
+"${SUDO[@]}" find "$ROOTFS_DIR/lib/firmware" -type f -exec chmod 0644 {} \;
 "${SUDO[@]}" chown -R root:root "$ROOTFS_DIR/lib/firmware"
 
 echo "== Modul kernel =="

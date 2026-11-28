@@ -1,6 +1,7 @@
-# Fragment tambahan untuk sm7150.config dari sm7150-mainline/linux v6.13.4.
-# Tujuannya: pastikan opsi yang dipakai initramfs/rootfs UT mainline bukan module,
-# karena initramfs sengaja dibuat minimal (tidak memuat modul).
+# Fragment UT untuk kernel sm7150-mainline v6.13.4.
+# Base config memakai salinan konfigurasi lengkap referensi sweet dari
+# postmarketOS (configs/kernel/sm7150-pmos-6.13.4.config), jadi daftar driver
+# hardware di bawah hanya penegasan/override untuk jalur boot UT.
 
 # Rootfs image / loop mount
 CONFIG_EXT4_FS=y
@@ -65,3 +66,14 @@ CONFIG_VIDEO_QCOM_CAMSS=m
 CONFIG_VIDEO_QCOM_VENUS=m
 CONFIG_IIO=y
 CONFIG_POWER_RESET_QCOM_PON=y
+
+# Diambil dari konfigurasi referensi sweet, sering terlewat bila hanya
+# memakai sm7150.config fragment upstream.
+CONFIG_ATH10K_SNOC=m
+CONFIG_QRTR_MHI=m
+CONFIG_FW_LOADER_COMPRESS_ZSTD=y
+CONFIG_SND_SOC_QCOM=m
+CONFIG_SND_SOC_QDSP6=m
+CONFIG_SND_SOC_SM8250=m
+CONFIG_INPUT_AW8695_HAPTICS=m
+CONFIG_QCOM_RMTFS_MEM=y

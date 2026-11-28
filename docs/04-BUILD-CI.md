@@ -28,14 +28,16 @@ setelah diverifikasi, lalu commit.
    `cpio`, `device-tree-compiler`, dll.
 3. `scripts/fetch-kernel.sh` — clone dangkal + checkout commit.
 4. `scripts/build-kernel.sh`:
-   - `make sm7150.config`,
+   - verifikasi SHA256 `configs/kernel/sm7150-pmos-6.13.4.config`,
+   - pakai config lengkap referensi sweet sebagai base,
    - `merge_config.sh` dengan `configs/kernel/sm7150-ut.fragment`,
-   - `olddefconfig`,
-   - build `Image.gz`, `dtbs`, `modules`.
+   - `olddefconfig`, build `Image.gz`, `dtbs`, `modules`.
 5. `scripts/build-rootfs.sh`:
    - unduh & verifikasi Ubuntu Base 24.04.3,
-   - apt install paket UT mainline di chroot arm64 via qemu,
-   - salin firmware + modul + DTB + deviceinfo,
+   - apt install paket UT mainline + `linux-firmware` + `alsa-ucm-conf` + `upower`,
+   - `scripts/fetch-firmware.sh`: unduh & verifikasi firmware sweet + ZAP GPU,
+   - salin firmware ke path DTS, modul, DTB, deviceinfo, overlay sensorfw/
+     repowerd/gpsd/location/UCM,
    - buat user phablet/grup,
    - `mke2fs -d ... ubuntu.img`.
 6. `scripts/build-initramfs.sh` — busybox-static dari rootfs + `/init`.

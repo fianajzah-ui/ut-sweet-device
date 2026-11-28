@@ -20,3 +20,5 @@
   LandscapeOrientation: Landscape
   InvertedLandscapeOrientation: InvertedLandscape
   supportsRebootToRecovery: true
+  SensorfwConfig: /etc/deviceinfo/sensorfw/sweet.conf
+  VibrateDurationExtraMs: 90
