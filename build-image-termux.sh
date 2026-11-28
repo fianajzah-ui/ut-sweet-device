@@ -44,27 +44,49 @@ echo "Menyiapkan staging rootfs ..."
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 tar xpf "$WORK/downloads/rootfs.tar.gz" --numeric-owner -C "$STAGE"
-# PENTING: rootfs UBports punya symlink `system -> .`. Kalau archive GSI/device
-# diekstrak apa adanya, entri `system/` mengganti symlink itu jadi folder nyata
-# dan android-rootfs.img salah tempat (/system/var/... bukan /var/...), sehingga
-# initramfs Halium gagal mount Android. Strip komponen `system/`-nya.
+# PENTING: rootfs UBports punya symlink `system -> /android/system`. Kalau
+# archive GSI/device diekstrak apa adanya, entri `system/` mengganti symlink itu
+# jadi folder nyata dan android-rootfs.img salah tempat (/system/var/... bukan
+# /var/...), sehingga initramfs Halium gagal mount Android → layar mentok logo.
+# Strip komponen `system/`-nya.
 tar xpf "$WORK/downloads/halium_halium_arm64.tar.xz" --numeric-owner \
     --strip-components=1 -C "$STAGE"
 tar xpf "$DEVICE_TARBALL" --numeric-owner \
     --strip-components=1 --exclude='partitions/*' -C "$STAGE"
 
 # Debug default (sama seperti prepare-fake-ota.sh)
-mkdir -p "$STAGE/system/etc/init" "$STAGE/system/etc/default"
+mkdir -p "$STAGE/etc/init" "$STAGE/etc/default"
 printf 'start on startup\nexec /usr/sbin/sshd -D -o PasswordAuthentication=yes -o PermitEmptyPasswords=yes\n' \
-    > "$STAGE/system/etc/init/ssh.override"
+    > "$STAGE/etc/init/ssh.override"
 printf 'start on startup\nexec /bin/bash /usr/bin/usb-tethering\n' \
-    > "$STAGE/system/etc/init/usb-tethering.conf"
-printf 'ADBD_SECURE=0\n' > "$STAGE/system/etc/default/adbd"
+    > "$STAGE/etc/init/usb-tethering.conf"
+printf 'ADBD_SECURE=0\n' > "$STAGE/etc/default/adbd"
+
+# Diagnostics: tulis log boot ke /userdata/ut-debug.log (masuk ke ubuntu.img).
+# Kalau boot gagal, masuk MIUI dan baca dengan:
+#   pkg install e2fsprogs
+#   debugfs -R 'cat /userdata/ut-debug.log' /data/ubuntu.img
+cat > "$STAGE/etc/init/ut-debug.conf" <<'EOF'
+description "Dump boot diagnostics for sweet port debugging"
+start on startup
+task
+script
+    {
+        echo "=== UT boot debug $(date -u) ==="
+        echo "--- cmdline ---"; cat /proc/cmdline 2>&1
+        echo "--- uname ---"; uname -a 2>&1
+        echo "--- mounts ---"; mount 2>&1
+        echo "--- dmesg (tail 400) ---"; dmesg 2>&1 | tail -n 400
+        echo "--- lxc-android ---"; status lxc-android 2>&1 || true
+        echo "--- done ---"
+    } > /userdata/ut-debug.log 2>&1
+end script
+EOF
 
 # Halium GSI image rename
-if [ -e "$STAGE/system/var/lib/lxc/android/system.img" ]; then
-    mv "$STAGE/system/var/lib/lxc/android/system.img" \
-       "$STAGE/system/var/lib/lxc/android/android-rootfs.img"
+if [ -e "$STAGE/var/lib/lxc/android/system.img" ]; then
+    mv "$STAGE/var/lib/lxc/android/system.img" \
+       "$STAGE/var/lib/lxc/android/android-rootfs.img"
 fi
 
 # Guard: initramfs Halium mencari android-rootfs.img di /var/lib/lxc/android/,
@@ -75,8 +97,8 @@ fi
 }
 
 # Channel OTA
-mkdir -p "$STAGE/system/etc/system-image/config.d"
-cat > "$STAGE/system/etc/system-image/channel.ini" <<EOF
+mkdir -p "$STAGE/etc/system-image/config.d"
+cat > "$STAGE/etc/system-image/channel.ini" <<EOF
 [service]
 base: system-image.ubports.com
 http_port: 80
@@ -84,8 +106,8 @@ https_port: 443
 channel: $CHANNEL
 device: sweet
 EOF
-ln -sf ../client.ini "$STAGE/system/etc/system-image/config.d/00_default.ini"
-ln -sf ../channel.ini "$STAGE/system/etc/system-image/config.d/01_channel.ini"
+ln -sf ../client.ini "$STAGE/etc/system-image/config.d/00_default.ini"
+ln -sf ../channel.ini "$STAGE/etc/system-image/config.d/01_channel.ini"
 
 echo "Membuat rootfs.img ($IMAGE_SIZE) dengan mke2fs -d ..."
 IMG="$OUT/rootfs.img"
