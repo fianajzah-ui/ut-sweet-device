@@ -72,7 +72,7 @@ done
     "$ROOTFS_DIR/etc/deviceinfo/devices" \
     "$ROOTFS_DIR/etc/deviceinfo/sensorfw" \
     "$ROOTFS_DIR/usr/share/repowerd/device-configs" \
-    "$ROOTFS_DIR/lib/systemd/system/lomiri-location-service.service.d" \
+    "$ROOTFS_DIR/usr/lib/systemd/system/lomiri-location-service.service.d" \
     "$ROOTFS_DIR/lib/firmware/$FIRMWARE_INSTALL_DIR" \
     "$ROOTFS_DIR/lib/firmware/$GPUQCOM_FW_DIR" \
     "$ROOTFS_DIR/boot/dtbs/qcom"
@@ -183,7 +183,7 @@ PERM_PATHS=(
     /etc/default/gpsd /etc/default/locale /etc/deviceinfo
     /etc/hostname /etc/hosts /etc/lightdm/lightdm.conf.d
     /etc/modules-load.d /etc/netplan
-    /lib/systemd/system/lomiri-location-service.service.d
+    /usr/lib/systemd/system/lomiri-location-service.service.d
     /usr/share/alsa/ucm2/Xiaomi /usr/share/alsa/ucm2/conf.d/sm8250
     /usr/share/repowerd/device-configs
 )
