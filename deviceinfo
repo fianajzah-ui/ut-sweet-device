@@ -26,10 +26,12 @@ deviceinfo_kernel_source_branch="halium-11-sweet"
 # sweet_user_defconfig sudah diverifikasi ada di branch 11.0-20211214.
 deviceinfo_kernel_defconfig="sweet_user_defconfig halium.config"
 
-# Cmdline stock + console=tty0 (WAJIB) + cgroup compatibility untuk 24.04.
+# Cmdline STOCK PERSIS dari /proc/cmdline HP (salin utuh, jangan dipangkas!)
+# + console=tty0 (WAJIB UT) + cgroup compatibility 24.04.
+# Parameter msm_drm.dsi_display0=... itu yang menyalakan panel LCD sweet.
+# Tanpa itu layar mentok di logo MIUI walaupun kernel sudah boot.
 # Sengaja TANPA systempart: rootfs.img akan jadi /data/ubuntu.img
-# (lebih aman daripada dd ke partisi system dinamis lewat Termux)
-deviceinfo_kernel_cmdline="console=tty0 androidboot.hardware=qcom androidboot.memcg=1 lpm_levels.sleep_disabled=1 video=vfb:640x400,bpp=32,memsize=3072000 msm_rtb.filter=0x237 service_locator.enable=1 swiotlb=1 androidboot.usbcontroller=a600000.dwc3 loop.max_part=7 buildvariant=user systemd.unified_cgroup_hierarchy=0"
+deviceinfo_kernel_cmdline="quiet cgroup_disable=pressure ramoops_memreserve=4M rcupdate.rcu_expedited=1 rcu_nocbs=0-7 noirqdebug kpti=off mitigations=off nodebugmon quiet androidboot.hardware=qcom androidboot.memcg=1 lpm_levels.sleep_disabled=1 video=vfb:640x400,bpp=32,memsize=3072000 msm_rtb.filter=0x237 service_locator.enable=1 swiotlb=1 androidboot.usbcontroller=a600000.dwc3 loop.max_part=7 buildvariant=user androidboot.verifiedbootstate=orange androidboot.keymaster=1 androidboot.vbmeta.device=PARTUUID=409533e5-7f2c-ddc7-a697-861c7bd61937 androidboot.vbmeta.avb_version=1.0 androidboot.vbmeta.device_state=unlocked androidboot.vbmeta.hash_alg=sha256 androidboot.vbmeta.size=7488 androidboot.vbmeta.digest=c44f0d0407bf9cc00cdab18a6284f5bfafd88b536ff5472a4c7bd06761134018 androidboot.vbmeta.invalidate_on_error=yes androidboot.veritymode=enforcing androidboot.bootdevice=1d84000.ufshc androidboot.fstab_suffix=default androidboot.boot_devices=soc/1d84000.ufshc androidboot.serialno=50270664 androidboot.ramdump=disable androidboot.secureboot=1 androidboot.cpuid=0x6f1f41ab androidboot.hwversion=10.19.6 androidboot.cert=M2101K6G androidboot.camera.config=0 androidboot.hwc=GLOBAL androidboot.hwlevel=MP androidboot.product.hardware.sku=pro log_buf_len=2M loglevel=6 androidboot.baseband=msm msm_drm.dsi_display0=dsi_k6_38_0c_0a_fhd_dsc_video_display: androidboot.dtbo_idx=0 androidboot.dtb_idx=0 androidboot.batt_verified_result=11 androidboot.profile_vendor_id=0B androidboot.dp=0x0 console=tty0 systemd.unified_cgroup_hierarchy=0"
 deviceinfo_kernel_clang_compile="true"
 # ld.gold dari GCC 4.9 tidak mengerti --thinlto-cache-dir (gagal di vdso).
 # Pakai lld yang ikut bundling di clang prebuilt.
