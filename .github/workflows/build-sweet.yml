@@ -6,7 +6,6 @@ on:
     branches: [main]
     paths:
       - deviceinfo
-      - sweet-stock.dtb
       - build-image-termux.sh
       - .github/workflows/build-sweet.yml
 
@@ -39,15 +38,23 @@ jobs:
           git clone --depth 1 \
             https://gitlab.com/ubports/porting/community-ports/halium-generic-adaptation-build-tools.git \
             "$BUILD_ROOT/tools"
-          cp deviceinfo sweet-stock.dtb "$BUILD_ROOT/tools/"
+          cp deviceinfo "$BUILD_ROOT/tools/"
           cp -a overlay "$BUILD_ROOT/tools/"
           mkdir -p "$BUILD_ROOT/tools/workdir/downloads"
 
-      - name: Get kernel fork
+      # Kernel, DTB dan DTBO diambil dari port Halium 11 sweet komunitas UBports.
+      - name: Get UBports sweet kernel + DTB/DTBO
         run: |
-          git clone --depth 1 -b halium-11-sweet \
-            https://github.com/fianajzah-ui/android_kernel_xiaomi_sm6150.git \
-            "$BUILD_ROOT/tools/workdir/downloads/android_kernel_xiaomi_sm6150"
+          git clone --depth 1 -b halium-11.0 \
+            https://gitlab.com/ubports-sweet/kernel-xiaomi-sweet.git \
+            "$BUILD_ROOT/tools/workdir/downloads/kernel-xiaomi-sweet"
+          curl -L --fail --retry 3 \
+            -o "$BUILD_ROOT/tools/xiaomi-sweet.dtb" \
+            "https://gitlab.com/api/v4/projects/38018566/repository/files/xiaomi-sweet.dtb/raw?ref=halium-11.0"
+          curl -L --fail --retry 3 \
+            -o "$BUILD_ROOT/tools/dtbo.img" \
+            "https://gitlab.com/api/v4/projects/38018200/repository/files/dtbo.img/raw?ref=halium-11.0"
+          ls -l "$BUILD_ROOT/tools/xiaomi-sweet.dtb" "$BUILD_ROOT/tools/dtbo.img"
 
       - name: Build kernel, boot.img and device tarball
         run: |

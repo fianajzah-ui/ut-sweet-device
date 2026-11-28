@@ -1,48 +1,37 @@
-# UBports deviceinfo starter — Xiaomi Redmi Note 10 Pro (sweet / M2101K6G)
-# Target: Ubuntu Touch 24.04 (noble) + Halium 11
-# Device: VNDK 30 (Android 11 level), bootloader unlocked, Treble, dynamic partitions
-#
-# boot.img sudah di-dump langsung dari partisi HP dan di-unpack dengan
-# unpack_bootimg.py. Semua offset di bawah adalah nilai ASLI stock boot.img.
-# File: Download/boot_sweet.img (128 MB, md5 dbfee80cbd3cb1edb060c21020482262)
+# Ubuntu Touch 24.04 - Xiaomi Redmi Note 10 Pro (sweet / M2101K6G)
+# Strategi BARU: pakai port Halium 11 sweet dari komunitas UBports
+#   device : https://gitlab.com/ubports-sweet/xiaomi-sweet (branch halium-11.0)
+#   kernel : https://gitlab.com/ubports-sweet/kernel-xiaomi-sweet (branch halium-11.0)
+# Firmware HP tetap Android 13 / MIUI V14.0.2.0.TKFIDXM (VNDK 30).
+# Tidak downgrade Android. Tidak menyentuh system/vendor/product.
+# Rootfs UT disimpan di microSD ext4: /dev/mmcblk0p1 -> /ubuntu.img
 
 deviceinfo_name="Redmi Note 10 Pro"
 deviceinfo_manufacturer="Xiaomi"
 deviceinfo_codename="sweet"
 deviceinfo_arch="aarch64"
 
-# Halium 11 = cocok dengan ro.vndk.version=30 di firmware A13 kamu
 deviceinfo_halium_version="11"
-
-# 24.04-2.x adalah default sejak Mei 2026; tidak perlu build 20.04/16.04
 deviceinfo_ubuntu_touch_release="24.04-2.x"
 
-# Fork pribadi (sudah dibuat): fianajzah-ui/android_kernel_xiaomi_sm6150
-# Branch kerja kita: halium-11-sweet (dari 11.0-20211214 + halium.config)
-deviceinfo_kernel_source="https://github.com/fianajzah-ui/android_kernel_xiaomi_sm6150.git"
-deviceinfo_kernel_source_branch="halium-11-sweet"
+# Kernel Halium 11 yang sudah disiapkan komunitas UBports untuk sweet.
+deviceinfo_kernel_source="https://gitlab.com/ubports-sweet/kernel-xiaomi-sweet.git"
+deviceinfo_kernel_source_branch="halium-11.0"
+deviceinfo_kernel_defconfig="sweet-perf_defconfig"
 
-# Urutan penting: defconfig dulu, lalu halium.config (merge_config, nilai fragment menang).
-# sweet_user_defconfig sudah diverifikasi ada di branch 11.0-20211214.
-deviceinfo_kernel_defconfig="sweet_user_defconfig halium.config"
+# Cmdline dari device repo UBports sweet + datapart SD + cgroup 24.04.
+# console=tty0 WAJIB. Tidak ada systempart (rootfs bukan di /system).
+deviceinfo_kernel_cmdline="androidboot.selinux=permissive console=ttyMSM0,115200n8 androidboot.hardware=qcom androidboot.console=ttyMSM0 androidboot.memcg=1 lpm_levels.sleep_disabled=1 video=vfb:640x400,bpp=32,memsize=3072000 msm_rtb.filter=0x237 service_locator.enable=1 swiotlb=1 androidboot.usbcontroller=a600000.dwc3 earlycon=msm_geni_serial,0x880000 loop.max_part=7 console=tty0 androidboot.init_fatal_reboot_target=recovery kpti=off datapart=/dev/mmcblk0p1 cgroup_disable=pressure systemd.unified_cgroup_hierarchy=0"
 
-# Cmdline STOCK PERSIS dari /proc/cmdline HP (salin utuh, jangan dipangkas!)
-# + console=tty0 (WAJIB UT) + cgroup compatibility 24.04.
-# Parameter msm_drm.dsi_display0=... itu yang menyalakan panel LCD sweet.
-# Tanpa itu layar mentok di logo MIUI walaupun kernel sudah boot.
-# Sengaja TANPA systempart: rootfs.img akan jadi /data/ubuntu.img
-deviceinfo_kernel_cmdline="quiet cgroup_disable=pressure ramoops_memreserve=4M rcupdate.rcu_expedited=1 rcu_nocbs=0-7 noirqdebug kpti=off mitigations=off nodebugmon quiet androidboot.hardware=qcom androidboot.memcg=1 lpm_levels.sleep_disabled=1 video=vfb:640x400,bpp=32,memsize=3072000 msm_rtb.filter=0x237 service_locator.enable=1 swiotlb=1 androidboot.usbcontroller=a600000.dwc3 loop.max_part=7 buildvariant=user androidboot.verifiedbootstate=orange androidboot.keymaster=1 androidboot.vbmeta.device=PARTUUID=409533e5-7f2c-ddc7-a697-861c7bd61937 androidboot.vbmeta.avb_version=1.0 androidboot.vbmeta.device_state=unlocked androidboot.vbmeta.hash_alg=sha256 androidboot.vbmeta.size=7488 androidboot.vbmeta.digest=c44f0d0407bf9cc00cdab18a6284f5bfafd88b536ff5472a4c7bd06761134018 androidboot.vbmeta.invalidate_on_error=yes androidboot.veritymode=enforcing androidboot.bootdevice=1d84000.ufshc androidboot.fstab_suffix=default androidboot.boot_devices=soc/1d84000.ufshc androidboot.serialno=50270664 androidboot.ramdump=disable androidboot.secureboot=1 androidboot.cpuid=0x6f1f41ab androidboot.hwversion=10.19.6 androidboot.cert=M2101K6G androidboot.camera.config=0 androidboot.hwc=GLOBAL androidboot.hwlevel=MP androidboot.product.hardware.sku=pro log_buf_len=2M loglevel=6 androidboot.baseband=msm msm_drm.dsi_display0=dsi_k6_38_0c_0a_fhd_dsc_video_display: androidboot.dtbo_idx=0 androidboot.dtb_idx=0 androidboot.batt_verified_result=11 androidboot.profile_vendor_id=0B androidboot.dp=0x0 console=tty0 systemd.unified_cgroup_hierarchy=0"
 deviceinfo_kernel_clang_compile="true"
-# ld.gold dari GCC 4.9 tidak mengerti --thinlto-cache-dir (gagal di vdso).
-# Pakai lld yang ikut bundling di clang prebuilt.
 deviceinfo_kernel_use_lld="true"
+deviceinfo_kernel_use_dtc_ext="true"
 
-# sweet launched with Android 11, non-GKI → header v2
+# sweet = non-GKI, boot header v2 (sama seperti port UBports).
 deviceinfo_bootimg_header_version="2"
-
-# Dari stock boot.img (os version 13.0.0, patch 2023-02, header v2)
-deviceinfo_bootimg_os_version="13"
-deviceinfo_bootimg_os_patch_level="2023-02"
+deviceinfo_bootimg_os_version="11"
+deviceinfo_bootimg_os_patch_level="2021-10-01"
+deviceinfo_bootimg_partition_size="134217728"
 
 deviceinfo_flash_pagesize="4096"
 deviceinfo_flash_offset_base="0x00000000"
@@ -50,22 +39,17 @@ deviceinfo_flash_offset_kernel="0x00008000"
 deviceinfo_flash_offset_ramdisk="0x01000000"
 deviceinfo_flash_offset_second="0x00000000"
 deviceinfo_flash_offset_tags="0x00000100"
-deviceinfo_flash_offset_dtb="0x001f00000"
+deviceinfo_flash_offset_dtb="0x01f00000"
 
-# DTB diambil dari stock boot.img (paling aman untuk vendor A13).
-# Salin sweet-stock.dtb ke root tools/ sebelum build:
-#   cp ~/ut-sweet-port/sweet-stock.dtb ~/ut-sweet-build/tools/
-deviceinfo_bootimg_prebuilt_dtb="sweet-stock.dtb"
+# DTB + DTBO bawaan port UBports (cocok dengan kernel halium-11.0).
+deviceinfo_bootimg_qcdt="false"
+deviceinfo_bootimg_prebuilt_dtb="xiaomi-sweet.dtb"
+deviceinfo_prebuilt_dtbo="dtbo.img"
 
-# TODO: isi kalau kernel menghasilkan dtbo (cek out/arch/arm64/boot/dts)
-# deviceinfo_dtbo="qcom/...dtbo"
-
-# 24.04 butuh >3500M (Qt6 Morph). 4500M gagal di device sejenis → pakai 3700M
 deviceinfo_system_partition_size="3700M"
 deviceinfo_rootfs_image_sector_size="4096"
 deviceinfo_use_overlaystore="true"
 
-# Tambahkan setelah boot sukses, saat masuk tahap finalisasi/OTA:
+# Setelah boot sukses saja:
 # deviceinfo_use_unified_recovery="true"
 # deviceinfo_has_recovery_partition="true"
-# deviceinfo_unified_recovery_ui_density="xxhdpi"
