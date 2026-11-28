@@ -56,6 +56,19 @@ jobs:
             "https://gitlab.com/api/v4/projects/38018200/repository/files/dtbo.img/raw?ref=halium-11.0"
           ls -l "$BUILD_ROOT/tools/xiaomi-sweet.dtb" "$BUILD_ROOT/tools/dtbo.img"
 
+      # Kernel 4.14 lama (techpack/audio) tidak kompatibel dengan GNU make 4.3:
+      # "prerequisites cannot be defined in recipes". Pakai make 4.2.1.
+      - name: Install GNU make 4.2.1
+        run: |
+          wget -q https://ftp.gnu.org/gnu/make/make-4.2.1.tar.gz
+          tar xf make-4.2.1.tar.gz
+          cd make-4.2.1
+          ./configure --prefix="$HOME/make-4.2"
+          make -j4
+          make install
+          echo "$HOME/make-4.2/bin" >> "$GITHUB_PATH"
+          "$HOME/make-4.2/bin/make" --version | head -1
+
       - name: Build kernel, boot.img and device tarball
         run: |
           cd "$BUILD_ROOT/tools"
