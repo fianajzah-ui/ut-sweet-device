@@ -44,8 +44,14 @@ echo "Menyiapkan staging rootfs ..."
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 tar xpf "$WORK/downloads/rootfs.tar.gz" --numeric-owner -C "$STAGE"
-tar xpf "$WORK/downloads/halium_halium_arm64.tar.xz" --numeric-owner -C "$STAGE"
-tar xpf "$DEVICE_TARBALL" --numeric-owner -C "$STAGE"
+# PENTING: rootfs UBports punya symlink `system -> .`. Kalau archive GSI/device
+# diekstrak apa adanya, entri `system/` mengganti symlink itu jadi folder nyata
+# dan android-rootfs.img salah tempat (/system/var/... bukan /var/...), sehingga
+# initramfs Halium gagal mount Android. Strip komponen `system/`-nya.
+tar xpf "$WORK/downloads/halium_halium_arm64.tar.xz" --numeric-owner \
+    --strip-components=1 -C "$STAGE"
+tar xpf "$DEVICE_TARBALL" --numeric-owner \
+    --strip-components=1 --exclude='partitions/*' -C "$STAGE"
 
 # Debug default (sama seperti prepare-fake-ota.sh)
 mkdir -p "$STAGE/system/etc/init" "$STAGE/system/etc/default"
@@ -60,6 +66,13 @@ if [ -e "$STAGE/system/var/lib/lxc/android/system.img" ]; then
     mv "$STAGE/system/var/lib/lxc/android/system.img" \
        "$STAGE/system/var/lib/lxc/android/android-rootfs.img"
 fi
+
+# Guard: initramfs Halium mencari android-rootfs.img di /var/lib/lxc/android/,
+# bukan /system/var/lib/lxc/android/. Cek sebelum bikin image.
+[ -L "$STAGE/system" ] || { echo "ERROR: symlink system -> . hilang"; exit 1; }
+[ -s "$STAGE/var/lib/lxc/android/android-rootfs.img" ] || {
+    echo "ERROR: android-rootfs.img tidak ada di /var/lib/lxc/android/"; exit 1;
+}
 
 # Channel OTA
 mkdir -p "$STAGE/system/etc/system-image/config.d"
