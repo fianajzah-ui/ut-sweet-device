@@ -1,0 +1,22 @@
+"Xiaomi Redmi Note 10 Pro":
+  Names:
+    - Xiaomi Redmi Note 10 Pro
+    - Redmi Note 10 Pro
+    - M2101K6G
+    - sweet
+    - xiaomi-sweet
+  PrettyName: Xiaomi Redmi Note 10 Pro (sweet)
+  DeviceType: phone
+  GridUnit: 21
+  WebkitDpr: 2
+  SupportedOrientations:
+    - Portrait
+    - InvertedPortrait
+    - Landscape
+    - InvertedLandscape
+  PrimaryOrientation: Portrait
+  PortraitOrientation: Portrait
+  InvertedPortraitOrientation: InvertedPortrait
+  LandscapeOrientation: Landscape
+  InvertedLandscapeOrientation: InvertedLandscape
+  supportsRebootToRecovery: true

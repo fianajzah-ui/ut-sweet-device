@@ -1,0 +1,95 @@
+# Strategi image rootfs
+
+## Keputusan: `ubuntu.img` dengan label `UTROOT`
+
+Dokumentasi UBports menyatakan:
+
+- Tanpa `systempart=` di cmdline, rootfs harus bernama **`ubuntu.img`** dan
+  diletakkan sebagai file di data partition. Jika bernama `rootfs.img`, device
+  tidak boot dengan benar.
+- Dengan `systempart=`, system image ditulis ke partisi system.
+
+Kita memilih yang pertama tetapi dengan **pembawa filesystem terpisah**, bukan
+`/data` Android:
+
+```
+<filesystem pembawa, label UTROOT>/
+  ubuntu.img            <- ext4 image, root='/', label internal UTROOT
+```
+
+Alasan:
+
+1. Tidak menyentuh `system/vendor/product/odm/system_ext`.
+2. Tidak menyentuh `super`, `dtbo`, atau `vbmeta`.
+3. Tidak bergantung pada FBE/FTE Android 13 di `/data`.
+4. Tetap sesuai konvensi UBports `ubuntu.img`.
+
+## Kenapa tidak `systempart`
+
+`systempart` mengarah ke image/partisi system. Di sweet, partisi system berada
+di `super` (`/dev/sda25`, dynamic partitions). Mengubahnya berarti:
+
+- berisiko merusak Android 13 yang harus tetap utuh,
+- berpotensi mengubah `vbmeta`/`dtbo`,
+- keluar dari batas “jangan flash dulu”.
+
+Jadi `systempart` tidak dipakai.
+
+## Kenapa tidak `/data/ubuntu.img` (untuk saat ini)
+
+Saat Android aktif, `/data` adalah `/dev/block/dm-41` (F2FS + `inlinecrypt`).
+Mainline initramfs kita belum memiliki dekripsi FBE Android. Meletakkan image di
+`/data` akan membuat initramfs gagal membaca file sebelum dekripsi tersedia.
+
+Jika nanti mau mencoba jalur `/data`, itu perlu pekerjaan tambahan:
+
+- dukungan `fscrypt`/metadata encryption di initramfs, atau
+- mem-boot Android sekali untuk menyiapkan image lalu mempertahankan keyring,
+  yang tidak cocok dengan target mainline murni.
+
+## Pembawa yang disarankan
+
+1. **microSD** (`/dev/mmcblk0p1` saat Android): diformat ext4/F2FS/exFAT dengan
+   label `UTROOT`, berisi `/ubuntu.img`.
+2. Alternatif: partisi baru di microSD atau partisi kosong yang tidak dipakai
+   Android — tetap tidak menyentuh partisi Android.
+
+Karena label dipakai di cmdline (`LABEL=UTROOT`), initramfs memanggil
+`blkid -L UTROOT` dari busybox-static. Jika labeling gagal, fallback cmdline:
+
+```
+utroot=/dev/mmcblk0p1:/ubuntu.img
+```
+
+## Pembuatan image
+
+`scripts/build-rootfs.sh` sengaja memakai:
+
+```
+mke2fs -t ext4 -L UTROOT -d <staging-rootfs> ubuntu.img
+```
+
+Ini **tanpa loop mount** saat pembuatan, sesuai batasan yang diberikan. Loop
+device hanya dipakai saat boot oleh initramfs, yang memang diperlukan untuk
+image-based rootfs.
+
+Ukuran default: 6144 MiB. Bila staging rootfs lebih besar, naikkan
+`IMAGE_SIZE_MB`.
+
+## Isi rootfs
+
+- Ubuntu Base `24.04.3` arm64.
+- Apt kanal UBports `24.04-2.x` dengan pin prioritas 2001.
+- `ubuntu-touch-mainline` + `ubuntu-touch-core-mainline` (bukan `android9plus`).
+- `gpsd`, `nfcd`, `sensorfw-qt5`, `hfd-service`, Mesa, WiFi tools.
+- Modul kernel dari build yang sama persis.
+- Firmware sweet di `/lib/firmware`.
+- Runtime deviceinfo YAML di `/etc/deviceinfo/devices/sweet.yaml`.
+- User `phablet` UID 32011 dan grup Android-compatible.
+
+## Tidak dimasukkan
+
+- `libhybris`, `libgbinder`, `lxc`, `pulseaudio-modules-droid-*`,
+  `ofono-binder-plugin`, `nfcd-binder-plugin` — itu tumpukan Halium.
+- Android `system/vendor/product` apa pun.
+- `dtbo`, `vbmeta`, atau `super` image.

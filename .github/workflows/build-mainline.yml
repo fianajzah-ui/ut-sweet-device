@@ -1,0 +1,76 @@
+name: build UT 24.04 mainline sweet (no flash)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      WORK_DIR: ${{ github.workspace }}/work
+      OUT_DIR: ${{ github.workspace }}/out
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instal dependensi build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev libncurses-dev \
+            gcc-aarch64-linux-gnu device-tree-compiler cpio gzip xz-utils \
+            e2fsprogs qemu-user-static binfmt-support curl ca-certificates \
+            python3 kmod rsync
+          sudo update-binfmts --enable qemu-aarch64 || true
+
+      - name: Pastikan script executable
+        run: |
+          chmod +x scripts/*.sh scripts/make_bootimg.py scripts/initramfs/init
+
+      - name: Tampilkan pin sumber
+        run: |
+          # shellcheck disable=SC1091
+          source configs/pins.env
+          echo "kernel=$KERNEL_REPO $KERNEL_REF $KERNEL_COMMIT"
+          echo "firmware=$FIRMWARE_REPO $FIRMWARE_REF"
+          echo "rootfs=$UBUNTU_BASE_VERSION / $ROOTFS_CHANNEL"
+
+      - name: Build kernel, rootfs, initramfs, boot.img
+        run: ./scripts/build-all.sh
+
+      - name: Cek ukuran boot.img
+        run: |
+          # shellcheck disable=SC1091
+          source configs/pins.env
+          size=$(stat -c %s out/boot.img)
+          echo "boot.img=$size, partisi=$BOOT_PARTITION_SIZE"
+          test "$size" -le "$BOOT_PARTITION_SIZE"
+
+      - name: Cek tidak ada perintah flash di workflow
+        run: |
+          if grep -RniE '(^|[[:space:]])(fastboot|edl|dd[[:space:]]+of=/dev/block)' \
+              scripts .github configs; then
+            echo "Ditemukan perintah tulis partisi; hentikan build." >&2
+            exit 1
+          fi
+          echo "AMAN: tidak ada perintah flash"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ut-sweet-24.04-mainline-${{ github.sha }}
+          path: |
+            out/boot.img
+            out/Image.gz
+            out/initramfs.cpio.gz
+            out/dtbs/qcom/sm7150-xiaomi-sweet.dtb
+            out/ubuntu.img
+            out/manifest.json
+            out/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 9

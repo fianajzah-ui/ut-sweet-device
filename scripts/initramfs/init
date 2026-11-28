@@ -1,0 +1,73 @@
+#!/bin/sh
+# Initramfs minimal untuk UT 24.04 mainline sweet.
+# Tidak memuat modul: modul storage/filesystem sudah =y di kernel config.
+# Format utroot: <dev-spec>:<path-di-filesystem>
+#   dev-spec bisa /dev/mmcblk0p1, LABEL=UTROOT, UUID=xxxx, atau PARTUUID=xxxx.
+
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+
+fail() {
+    echo "UT-INITRAMFS: $*" >&2
+    echo "UT-INITRAMFS: dropping to shell" >&2
+    exec /bin/sh
+}
+
+mkdir -p /dev /proc /sys /newroot /run/utroot
+mount -t devtmpfs devtmpfs /dev || fail "devtmpfs gagal"
+mount -t proc proc /proc || fail "proc gagal"
+mount -t sysfs sysfs /sys || fail "sysfs gagal"
+
+UTROOT=""
+UTOPTS="ro"
+UTFSTYPE="auto"
+for token in $(cat /proc/cmdline); do
+    case "$token" in
+        utroot=*)       UTROOT="${token#utroot=}" ;;
+        utroot_opts=*)  UTOPTS="${token#utroot_opts=}" ;;
+        utroot_fstype=*) UTFSTYPE="${token#utroot_fstype=}" ;;
+    esac
+done
+
+[ -n "$UTROOT" ] || fail "utroot tidak ada di cmdline"
+
+DEV="${UTROOT%%:*}"
+IMG="${UTROOT#*:}"
+[ "$DEV" != "$UTROOT" ] || fail "format utroot harus <dev>:<path>"
+
+case "$DEV" in
+    LABEL=*)
+        LABEL="${DEV#LABEL=}"
+        DEV=$(blkid -L "$LABEL" 2>/dev/null) || true
+        ;;
+    UUID=*)
+        UUID="${DEV#UUID=}"
+        DEV=$(blkid -U "$UUID" 2>/dev/null) || true
+        ;;
+    PARTUUID=*)
+        PUUID="${DEV#PARTUUID=}"
+        DEV=$(blkid -p -t "PARTUUID=$PUUID" -o value -s DEVNAME 2>/dev/null) || true
+        ;;
+esac
+
+[ -b "$DEV" ] || fail "perangkat rootfs '$DEV' tidak ditemukan"
+
+case "$IMG" in
+    /*) IMGPATH="/run/utroot$IMG" ;;
+    *)  IMGPATH="/run/utroot/$IMG" ;;
+esac
+
+echo "UT-INITRAMFS: mount $DEV ($UTFSTYPE,$UTOPTS) -> /run/utroot"
+mount -t "$UTFSTYPE" -o "$UTOPTS" "$DEV" /run/utroot || fail "gagal mount $DEV"
+
+[ -f "$IMGPATH" ] || fail "image rootfs '$IMGPATH' tidak ditemukan"
+
+LOOP=$(losetup -f 2>/dev/null) || fail "losetup -f gagal"
+losetup "$LOOP" "$IMGPATH" || fail "gagal pasang $IMGPATH ke $LOOP"
+
+echo "UT-INITRAMFS: mount $LOOP -> /newroot"
+mount -o rw "$LOOP" /newroot || fail "gagal mount rootfs image"
+
+cd /newroot || fail "chdir /newroot gagal"
+umount /run/utroot 2>/dev/null || true
+
+exec switch_root /newroot /sbin/init

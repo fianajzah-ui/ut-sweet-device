@@ -1,0 +1,22 @@
+# Sumber firmware mainline sweet (commit dipin, bukan branch).
+repo=https://github.com/sm7150-mainline/firmware-xiaomi-sweet.git
+ref=cdd8f9cc9fb0d7dab478a2469dc6bf0dbc65155e
+
+# File flat yang disalin ke /lib/firmware di rootfs:
+adsp.mbn
+adspr.jsn
+adsps.jsn
+adspua.jsn
+cdsp.mbn
+ipa_fws.mbn
+modem.mbn
+modemr.jsn
+modemuw.jsn
+venus.mbn
+wlanmdsp.mbn
+
+# Direktori konfigurasi modem; disalin utuh ke /lib/firmware/modem_pr:
+modem_pr/
+
+# Catatan: jangan mengambil firmware dari partisi vendor/system Android.
+# Android tetap utuh; firmware di atas adalah salinan referensi mainline.
