@@ -68,6 +68,16 @@ echo "== Siapkan staging rootfs =="
     "$ROOTFS_DIR/lib/firmware/$GPUQCOM_FW_DIR" \
     "$ROOTFS_DIR/boot/dtbs/qcom"
 
+# Ubuntu Base sudah membawa ubuntu.sources (deb822) untuk noble. Membiarkannya
+# bersama sources.list kita membuat semua target apt terdaftar dua kali.
+"${SUDO[@]}" rm -f "$ROOTFS_DIR/etc/apt/sources.list.d/ubuntu.sources"
+
+# /etc/resolv.conf di Ubuntu Base sengaja kosong, sehingga apt-get update di
+# dalam chroot gagal resolve DNS tetapi tetap mengembalikan exit code 0.
+# Pinjami resolver host hanya selama build paket, lalu kembalikan kosong.
+[ -r /etc/resolv.conf ] || { echo "resolv.conf host tidak ada" >&2; exit 1; }
+"${SUDO[@]}" cp /etc/resolv.conf "$ROOTFS_DIR/etc/resolv.conf"
+
 "${SUDO[@]}" tee "$ROOTFS_DIR/etc/apt/sources.list" >/dev/null <<'EOF'
 deb http://ports.ubuntu.com/ubuntu-ports noble main restricted universe multiverse
 deb http://ports.ubuntu.com/ubuntu-ports noble-updates main restricted universe multiverse
@@ -101,6 +111,12 @@ set -eux
 export DEBIAN_FRONTEND=noninteractive
 export DEBCONF_NONINTERACTIVE_SEEN=true
 apt-get update
+# apt-get update bisa "sukses" walau semua indeks gagal diunduh. Pastikan
+# paket UT benar-benar terlihat sebelum melanjutkan.
+apt-cache show ubuntu-touch-mainline >/dev/null || {
+    echo "indeks apt kosong: ubuntu-touch-mainline tidak ditemukan" >&2
+    exit 1
+}
 apt-get -y --no-install-recommends install "$@"
 ' bash "${ROOTFS_PACKAGES[@]}"
 
@@ -230,6 +246,9 @@ set -eux
 apt-get clean
 rm -rf /var/cache/apt/* /var/lib/apt/lists/*
 rm -f /usr/bin/qemu-aarch64-static
+# Kembalikan resolv.conf ke kondisi Ubuntu Base (kosong). NetworkManager
+# yang akan mengelola DNS saat sistem boot nanti.
+: > /etc/resolv.conf
 '
 
 IMAGE="$ARTIFACT_DIR/ubuntu.img"
