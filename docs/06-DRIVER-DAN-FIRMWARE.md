@@ -44,6 +44,9 @@ dityesuaikan untuk sweet:
 - `usr/share/alsa/ucm2/Xiaomi/sweet/HiFi.conf` + `conf.d/sm8250/...`: adaptasi
   UCM sweet dari `ucm2/Xiaomi/tucana/HiFi.conf` di
   `sm7150-mainline/alsa-ucm-conf@32cb17af...`.
+- `etc/modules-load.d/sm7150.conf`: memastikan modul panel
+  `panel-k6-38-0c-0a-dsc`, touch `gtx8`, haptics, audio SM8250, dan NFC NXP NCI
+  ikut terload walau initramfs tidak memuat modul.
 
 ## Yang sengaja belum ditambahkan
 

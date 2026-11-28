@@ -55,11 +55,18 @@ Jika nanti mau mencoba jalur `/data`, itu perlu pekerjaan tambahan:
    Android — tetap tidak menyentuh partisi Android.
 
 Karena label dipakai di cmdline (`LABEL=UTROOT`), initramfs memanggil
-`blkid -L UTROOT` dari busybox-static. Jika labeling gagal, fallback cmdline:
+`blkid -L UTROOT` dari busybox-static. Jika labeling belum terlihat saat boot,
+initramfs sekarang otomatis mencoba fallback berikut (tanpa mengubah cmdline):
 
 ```
-utroot=/dev/mmcblk0p1:/ubuntu.img
+utroot_fallback=/dev/mmcblk0p1:/ubuntu.img
+/dev/mmcblk1p1:/ubuntu.img
+/dev/sda1:/ubuntu.img
+/dev/block/mmcblk0p1:/ubuntu.img
 ```
+
+Retry dilakukan sampai 20 detik karena `rootwait` tidak menunggu device
+pembawa saat `root=/dev/ram0`.
 
 ## Pembuatan image
 

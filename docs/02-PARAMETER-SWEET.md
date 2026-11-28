@@ -68,7 +68,8 @@ Lihat `configs/boot/cmdline.txt`:
 
 ```
 console=tty0 rw init=/init root=/dev/ram0 rootwait loop.max_part=0 \
-utroot=LABEL=UTROOT:/ubuntu.img utroot_fstype=auto utroot_opts=ro \
+utroot=LABEL=UTROOT:/ubuntu.img utroot_fallback=/dev/mmcblk0p1:/ubuntu.img \
+utroot_fstype=auto utroot_opts=ro \
 androidboot.hardware=qcom androidboot.device=sweet
 ```
 
@@ -80,6 +81,11 @@ Catatan:
 - `console=tty0` mengikuti persyaratan dokumentasi UBports untuk UT.
 - `utroot=...` adalah parameter khusus initramfs kita; formatnya
   `<dev-spec>:<path>`.
+- `utroot_fallback=...` dipakai jika `blkid` belum melihat `LABEL=UTROOT`.
+  Initramfs juga mencoba `/dev/mmcblk0p1`, `/dev/mmcblk1p1`, `/dev/sda1`,
+  dan `/dev/block/mmcblk0p1` secara otomatis, dengan retry sampai 20 detik.
+- `rootwait` tidak efektif untuk device kita karena `root=/dev/ram0`; retry
+  di initramfs yang menggantikan peran itu.
 
 ## Hardware yang sudah dipetakan di kernel referensi
 

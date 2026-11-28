@@ -1,8 +1,9 @@
 #!/bin/sh
 # Initramfs minimal untuk UT 24.04 mainline sweet.
-# Tidak memuat modul: modul storage/filesystem sudah =y di kernel config.
+# Storage/filesystem sudah =y di kernel, jadi tidak perlu modprobe di tahap ini.
 # Format utroot: <dev-spec>:<path-di-filesystem>
-#   dev-spec bisa /dev/mmcblk0p1, LABEL=UTROOT, UUID=xxxx, atau PARTUUID=xxxx.
+#   dev-spec: /dev/..., LABEL=..., UUID=..., atau PARTUUID=...
+# Jika blkid belum melihat LABEL/UUID, fallback device dicoba otomatis.
 
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 
@@ -12,62 +13,125 @@ fail() {
     exec /bin/sh
 }
 
+resolve_dev() {
+    case "$1" in
+        LABEL=*)
+            blkid -L "${1#LABEL=}" 2>/dev/null
+            ;;
+        UUID=*)
+            blkid -U "${1#UUID=}" 2>/dev/null
+            ;;
+        PARTUUID=*)
+            blkid -p -t "PARTUUID=${1#PARTUUID=}" -o value -s DEVNAME 2>/dev/null
+            ;;
+        *)
+            printf '%s' "$1"
+            ;;
+    esac
+}
+
+UMOUNT_CARRIER=0
+LOOP_DEV=""
+
+cleanup_failed_try() {
+    [ -n "$LOOP_DEV" ] && losetup -d "$LOOP_DEV" 2>/dev/null
+    [ "$UMOUNT_CARRIER" -eq 1 ] && umount /run/utroot 2>/dev/null || true
+    LOOP_DEV=""
+    UMOUNT_CARRIER=0
+}
+
+try_root() {
+    spec="$1"
+    sdev="${spec%%:*}"
+    simg="${spec#*:}"
+    [ "$sdev" != "$spec" ] || return 1
+
+    dev=$(resolve_dev "$sdev")
+    [ -b "$dev" ] || return 1
+
+    case "$simg" in
+        /*) IMGPATH="/run/utroot$simg" ;;
+        *)  IMGPATH="/run/utroot/$simg" ;;
+    esac
+
+    echo "UT-INITRAMFS: coba $sdev ($dev) -> $IMGPATH"
+
+    mount -t "$UTFSTYPE" -o "$UTOPTS" "$dev" /run/utroot 2>/dev/null || return 1
+    UMOUNT_CARRIER=1
+
+    if [ ! -f "$IMGPATH" ]; then
+        echo "UT-INITRAMFS: image tidak ada: $IMGPATH"
+        cleanup_failed_try
+        return 1
+    fi
+
+    LOOP_DEV=$(losetup -f 2>/dev/null) || {
+        echo "UT-INITRAMFS: losetup -f gagal"
+        cleanup_failed_try
+        return 1
+    }
+
+    losetup "$LOOP_DEV" "$IMGPATH" 2>/dev/null || {
+        echo "UT-INITRAMFS: gagal pasang $IMGPATH ke $LOOP_DEV"
+        cleanup_failed_try
+        return 1
+    }
+
+    mount -o rw "$LOOP_DEV" /newroot 2>/dev/null || {
+        echo "UT-INITRAMFS: gagal mount rootfs image"
+        cleanup_failed_try
+        return 1
+    }
+
+    echo "UT-INITRAMFS: rootfs aktif dari $dev:$simg"
+    return 0
+}
+
 mkdir -p /dev /proc /sys /newroot /run/utroot
 mount -t devtmpfs devtmpfs /dev || fail "devtmpfs gagal"
 mount -t proc proc /proc || fail "proc gagal"
 mount -t sysfs sysfs /sys || fail "sysfs gagal"
 
 UTROOT=""
+UTFALLBACK=""
 UTOPTS="ro"
 UTFSTYPE="auto"
 for token in $(cat /proc/cmdline); do
     case "$token" in
-        utroot=*)       UTROOT="${token#utroot=}" ;;
-        utroot_opts=*)  UTOPTS="${token#utroot_opts=}" ;;
-        utroot_fstype=*) UTFSTYPE="${token#utroot_fstype=}" ;;
+        utroot=*)          UTROOT="${token#utroot=}" ;;
+        utroot_fallback=*) UTFALLBACK="${token#utroot_fallback=}" ;;
+        utroot_opts=*)     UTOPTS="${token#utroot_opts=}" ;;
+        utroot_fstype=*)   UTFSTYPE="${token#utroot_fstype=}" ;;
     esac
 done
 
 [ -n "$UTROOT" ] || fail "utroot tidak ada di cmdline"
 
-DEV="${UTROOT%%:*}"
+SPEC="${UTROOT%%:*}"
 IMG="${UTROOT#*:}"
-[ "$DEV" != "$UTROOT" ] || fail "format utroot harus <dev>:<path>"
+[ "$SPEC" != "$UTROOT" ] || fail "format utroot harus <dev>:<path>"
 
-case "$DEV" in
-    LABEL=*)
-        LABEL="${DEV#LABEL=}"
-        DEV=$(blkid -L "$LABEL" 2>/dev/null) || true
-        ;;
-    UUID=*)
-        UUID="${DEV#UUID=}"
-        DEV=$(blkid -U "$UUID" 2>/dev/null) || true
-        ;;
-    PARTUUID=*)
-        PUUID="${DEV#PARTUUID=}"
-        DEV=$(blkid -p -t "PARTUUID=$PUUID" -o value -s DEVNAME 2>/dev/null) || true
-        ;;
-esac
+# Kandidat utama dari cmdline, opsional fallback dari cmdline, lalu device
+# umum. rootwait tidak membantu di sini karena root=/dev/ram0, jadi kita
+# mencoba ulang beberapa kali sambil menunggu probe mmc/usb selesai.
+CANDIDATES="$UTROOT"
+[ -n "$UTFALLBACK" ] && CANDIDATES="$CANDIDATES $UTFALLBACK"
+for dev in /dev/mmcblk0p1 /dev/mmcblk1p1 /dev/sda1 /dev/block/mmcblk0p1; do
+    CANDIDATES="$CANDIDATES $dev:$IMG"
+done
 
-[ -b "$DEV" ] || fail "perangkat rootfs '$DEV' tidak ditemukan"
+attempt=1
+while [ "$attempt" -le 20 ]; do
+    for spec in $CANDIDATES; do
+        if try_root "$spec"; then
+            cd /newroot || fail "chdir /newroot gagal"
+            umount /run/utroot 2>/dev/null || true
+            exec switch_root /newroot /sbin/init
+        fi
+    done
+    echo "UT-INITRAMFS: percobaan $attempt/20 gagal, tunggu probe device..."
+    attempt=$((attempt + 1))
+    sleep 1
+done
 
-case "$IMG" in
-    /*) IMGPATH="/run/utroot$IMG" ;;
-    *)  IMGPATH="/run/utroot/$IMG" ;;
-esac
-
-echo "UT-INITRAMFS: mount $DEV ($UTFSTYPE,$UTOPTS) -> /run/utroot"
-mount -t "$UTFSTYPE" -o "$UTOPTS" "$DEV" /run/utroot || fail "gagal mount $DEV"
-
-[ -f "$IMGPATH" ] || fail "image rootfs '$IMGPATH' tidak ditemukan"
-
-LOOP=$(losetup -f 2>/dev/null) || fail "losetup -f gagal"
-losetup "$LOOP" "$IMGPATH" || fail "gagal pasang $IMGPATH ke $LOOP"
-
-echo "UT-INITRAMFS: mount $LOOP -> /newroot"
-mount -o rw "$LOOP" /newroot || fail "gagal mount rootfs image"
-
-cd /newroot || fail "chdir /newroot gagal"
-umount /run/utroot 2>/dev/null || true
-
-exec switch_root /newroot /sbin/init
+fail "tidak menemukan rootfs. Periksa utroot, partisi pembawa, dan /ubuntu.img"
