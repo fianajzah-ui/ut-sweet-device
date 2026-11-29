@@ -303,7 +303,8 @@ jobs:
               artifacts/efi-check.txt \
               artifacts/build.log \
               -type f -print0 | sort -z | xargs -0 sha256sum
-            find build/arch/arm64/boot/dts artifacts/modules -type f -print0 | sort -z | xargs -0 -r sha256sum
+            find build/arch/arm64/boot/dts -type f -name '*.dtb' -not -name '.*' -not -path '*/.*/*' -print0 | sort -z | xargs -0 -r sha256sum
+            find artifacts/modules -type f -not -name '.*' -not -path '*/.*/*' -print0 | sort -z | xargs -0 -r sha256sum
           ) > "$ARTIFACT_DIR/SHA256SUMS"
 
       - name: Upload artifacts
