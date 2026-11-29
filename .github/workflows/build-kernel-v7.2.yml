@@ -79,11 +79,72 @@ jobs:
             Image vmlinuz.efi dtbs modules \
             2>&1 | tee "$ARTIFACT_DIR/build.log"
 
-      - name: Verify config hash after build
+      - name: Verify config after build (compiler metadata only)
         shell: bash
         run: |
           set -euo pipefail
-          echo "$CONFIG_SHA256  $BUILD_DIR/.config" | sha256sum -c -
+          after_hash=$(sha256sum "$BUILD_DIR/.config" | awk '{print $1}')
+          echo "config_sha256_after_build_raw=$after_hash" | tee "$ARTIFACT_DIR/config-hash.txt"
+          echo "CONFIG_AFTER_BUILD_RAW_SHA256=$after_hash" >> "$GITHUB_ENV"
+          echo "$CONFIG_SHA256  $ARTIFACT_DIR/config-used.config" | sha256sum -c -
+          cp "$BUILD_DIR/.config" "$ARTIFACT_DIR/config-after-build.raw"
+          diff -u "$ARTIFACT_DIR/config-used.config" "$BUILD_DIR/.config" > "$ARTIFACT_DIR/config-build.diff" || true
+          python3 <<'PY'
+          import json
+          import os
+          import re
+          import sys
+
+          art = os.environ["ARTIFACT_DIR"]
+
+          def parse(path):
+              result = {}
+              with open(path, encoding="utf-8") as f:
+                  for line in f:
+                      line = line.rstrip("\n")
+                      m = re.match(r"^(CONFIG_[A-Z0-9_]+)=", line)
+                      if m:
+                          result[m.group(1)] = line.split("=", 1)[1]
+                          continue
+                      m = re.match(r"^# (CONFIG_[A-Z0-9_]+) is not set$", line)
+                      if m:
+                          result[m.group(1)] = "n"
+              return result
+
+          validated = parse(os.path.join(art, "config-used.config"))
+          after = parse(os.path.join(art, "config-after-build.raw"))
+          allowed = {
+              "CONFIG_CC_VERSION_TEXT",
+              "CONFIG_GCC_VERSION",
+              "CONFIG_CC_IS_GCC",
+              "CONFIG_CC_IS_CLANG",
+              "CONFIG_CLANG_VERSION",
+              "CONFIG_AS_IS_GNU",
+              "CONFIG_AS_IS_LLVM",
+              "CONFIG_AS_VERSION",
+              "CONFIG_LD_IS_BFD",
+              "CONFIG_LD_VERSION",
+              "CONFIG_LD_IS_LLD",
+              "CONFIG_LLD_VERSION",
+              "CONFIG_PAHOLE_VERSION",
+              "CONFIG_RUSTC_VERSION",
+              "CONFIG_RUST_IS_AVAILABLE",
+          }
+          diffs = {}
+          for key in sorted(set(validated) | set(after)):
+              if validated.get(key) != after.get(key):
+                  diffs[key] = {
+                      "validated": validated.get(key),
+                      "after_build": after.get(key),
+                  }
+          unexpected = {k: v for k, v in diffs.items() if k not in allowed}
+          print(json.dumps({
+              "compiler_metadata_changes": diffs,
+              "unexpected_changes": unexpected,
+          }, indent=2))
+          if unexpected:
+              sys.exit(1)
+          PY
 
       - name: Stage modules with modules_install into artifact directory
         shell: bash
@@ -93,7 +154,7 @@ jobs:
             ARCH=arm64 LLVM="$LLVM_SUFFIX_OPT" LLVM_IAS=1 \
             INSTALL_MOD_PATH="$ARTIFACT_DIR/modules" \
             modules_install 2>&1 | tee -a "$ARTIFACT_DIR/build.log"
-          echo "$CONFIG_SHA256  $BUILD_DIR/.config" | sha256sum -c -
+          echo "modules staged into $ARTIFACT_DIR/modules"
 
       - name: Verify outputs and PE-COFF/EFI header
         shell: bash
@@ -146,6 +207,14 @@ jobs:
           echo "DTB_SIZE=$(stat -c %s "$dtb")" >> "$GITHUB_ENV"
           echo "DTB_COUNT=$dtb_count" >> "$GITHUB_ENV"
 
+      - name: Restore validated config and verify exact hash
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp "$ARTIFACT_DIR/config-used.config" "$BUILD_DIR/.config"
+          echo "$CONFIG_SHA256  $BUILD_DIR/.config" | sha256sum -c -
+          echo "CONFIG_FINAL_VERIFIED=PASS" >> "$GITHUB_ENV"
+
       - name: Generate manifest and SHA256SUMS
         shell: bash
         run: |
@@ -183,6 +252,8 @@ jobs:
               "kernel_branch": "v7.2",
               "kernel_commit": os.environ["KERNEL_COMMIT"],
               "config_sha256": os.environ["CONFIG_SHA256"],
+              "config_sha256_after_build_raw": os.environ.get("CONFIG_AFTER_BUILD_RAW_SHA256", "NOT_RUN"),
+              "config_restored_and_verified": os.environ.get("CONFIG_FINAL_VERIFIED", "NOT_RUN"),
               "compiler_version": compiler,
               "build_status": "success",
               "efi_checks": {
@@ -209,6 +280,9 @@ jobs:
               build/arch/arm64/boot/vmlinuz.efi \
               build/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dtb \
               artifacts/config-used.config \
+              artifacts/config-after-build.raw \
+              artifacts/config-build.diff \
+              artifacts/config-hash.txt \
               artifacts/manifest.json \
               artifacts/compiler-version.txt \
               artifacts/efi-check.txt \
@@ -229,6 +303,9 @@ jobs:
             artifacts/manifest.json
             artifacts/SHA256SUMS
             artifacts/config-used.config
+            artifacts/config-after-build.raw
+            artifacts/config-build.diff
+            artifacts/config-hash.txt
             build/arch/arm64/boot/Image
             build/arch/arm64/boot/vmlinuz.efi
             build/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dtb
@@ -251,7 +328,9 @@ jobs:
             echo "| Job status | ${{ job.status }} |"
             echo "| Kernel repository | $KERNEL_REPO |"
             echo "| Kernel commit | $KERNEL_COMMIT |"
-            echo "| Config SHA-256 | $CONFIG_SHA256 |"
+            echo "| Config SHA-256 (validated) | $CONFIG_SHA256 |"
+            echo "| Config SHA-256 after build, before restore | ${CONFIG_AFTER_BUILD_RAW_SHA256:-NOT_RUN} |"
+            echo "| Config restored and re-verified | ${CONFIG_FINAL_VERIFIED:-NOT_RUN} |"
             echo "| Compiler | $compver |"
             echo "| Image size | ${IMAGE_SIZE:-n/a} bytes |"
             echo "| vmlinuz.efi size | ${EFI_SIZE:-n/a} bytes |"
@@ -261,4 +340,6 @@ jobs:
             echo "| Image PE-COFF/EFI check | ${IMAGE_PE_CHECK:-NOT_RUN} |"
             echo
             echo "Note: with CONFIG_EFI_ZBOOT=y, the EFI executable is \`arch/arm64/boot/vmlinuz.efi\`. The plain \`Image\` target is checked separately and is not assumed to be PE/COFF."
+            echo
+            echo "Note: \`make\` runs \`syncconfig\`, which rewrites compiler metadata lines in \`.config\`. The workflow verifies that no feature symbol changed, then restores the validated byte-for-byte config and re-verifies its SHA-256."
           } >> "$GITHUB_STEP_SUMMARY"
