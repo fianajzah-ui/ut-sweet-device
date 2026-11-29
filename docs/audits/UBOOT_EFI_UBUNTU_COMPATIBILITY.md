@@ -6,7 +6,7 @@ Tanggal: 2026-11-29
 
 Audit ini hanya membaca metadata GitHub, halaman/raw source, dan konfigurasi sumber. Tidak ada build, download asset image, flash, reboot, fastboot, `dd`, penulisan partisi, commit/push, atau perubahan source/config/DTS/initramfs/rootfs/artefak UT.
 
-Saya **tidak menemukan** berkas `PMOS_SWEET_BASELINE_MIGRATION.md` di direktori kerja. Ringkasan artefak UT yang diberikan dalam permintaan diperlakukan sebagai data yang diberikan pengguna, bukan sebagai berkas yang saya baca.
+Laporan `PMOS_SWEET_BASELINE_MIGRATION.md` kini tersedia di repo. Artefak UT yang sebelumnya hanya menjadi input pengguna telah dibaca langsung di [`UBUNTU_INITRAMFS_EFI_COMPATIBILITY.md`](UBUNTU_INITRAMFS_EFI_COMPATIBILITY.md); laporan ini tetap berdiri sendiri untuk source/config U-Boot dan kernel v7.2.
 
 Commit yang dipakai sebagai acuan:
 
@@ -17,7 +17,7 @@ Commit yang dipakai sebagai acuan:
 | U-Boot | `tauchgang` = `f8c04469e8284aa2f1691a30aa3b7dc59fa0b8cd` | [commit](https://github.com/sm7150-mainline/u-boot/commit/f8c04469e8284aa2f1691a30aa3b7dc59fa0b8cd) |
 | U-Boot release | `2025-12-02`, asset `u-boot-sm7150-xiaomi-sweet.img` | [release](https://github.com/sm7150-mainline/u-boot/releases/tag/2025-12-02) |
 
-Ringkasan status: arsitektur tidak bertabrakan (AArch64 di semua sisi), tetapi banyak keputusan bergantung pada `.config` hasil build, isi ESP, isi initramfs, dan perilaku runtime yang **tidak dibaca/diuji**. Karena itu status akhir ada di bagian keputusan.
+Ringkasan status: arsitektur tidak bertabrakan (AArch64 di semua sisi), tetapi banyak keputusan bergantung pada `.config` hasil build, isi ESP, dan perilaku runtime yang **tidak dibaca/diuji**. Isi initramfs/rootfs kini telah dibaca di [`UBUNTU_INITRAMFS_EFI_COMPATIBILITY.md`](UBUNTU_INITRAMFS_EFI_COMPATIBILITY.md). Karena itu status akhir ada di bagian keputusan.
 
 ---
 
@@ -597,17 +597,17 @@ Catatan EFI: `efi_install_fdt()` melakukan `image_setup_libfdt()` dan `efi_carve
 
 ### E. Jalur Ubuntu (konseptual, tanpa mengubah artefak)
 
-Data artefak UT berikut saya pakai sebagai **input pengguna**, bukan hasil inspeksi saya: kernel UT Linux 6.13.4, Android header v2, DTB sweet tertanam, initramfs mencari microSD exFAT label `KUNKUN`, rootfs `ubuntu.img` ext4 label `UTROOT`.
+Data artefak UT pada bagian E semula berasal dari **input pengguna**. Inspeksi lanjutan kini tersedia di [`UBUNTU_INITRAMFS_EFI_COMPATIBILITY.md`](UBUNTU_INITRAMFS_EFI_COMPATIBILITY.md): header v2 dengan DTB terdeklarasi, initramfs tanpa string `KUNKUN` dan tanpa modul, rootfs ext4 `UTROOT`, firmware sweet lengkap, serta modul kernel hanya untuk `6.13.4-sm7150+`.
 
 | Pertanyaan | Jawaban berdasarkan source/config | Status |
 |---|---|---|
-| Bisakah kernel v7.2 menjalankan initramfs Ubuntu sekarang? | Arsitektur AArch64 cocok; driver dasar ada di fragment. Namun isi initramfs Linux 6.13.4 tidak saya baca, dan handoff initrd di jalur `bootefi bootmgr` tidak otomatis dari Android ramdisk. | **Indikasi ya, belum terverifikasi** |
-| Driver untuk microSD exFAT? | `CONFIG_EXFAT_FS=m` di [`sm7150.config#L223`](https://github.com/sm7150-mainline/linux/blob/v7.2/arch/arm64/configs/sm7150.config#L223). Modul harus tersedia di initramfs. `CONFIG_VFAT_FS=y` ada di [`defconfig#L1911`](https://github.com/sm7150-mainline/linux/blob/v7.2/arch/arm64/configs/defconfig#L1911), tetapi itu bukan exFAT. | **Fakta fragment; final belum terverifikasi** |
-| MMC/SDHCI Qualcomm? | `CONFIG_MMC=y` [`defconfig#L1268`](https://github.com/sm7150-mainline/linux/blob/v7.2/arch/arm64/configs/defconfig#L1268), `CONFIG_MMC_SDHCI=y` [`#L1271`](https://github.com/sm7150-mainline/linux/blob/v7.2/arch/arm64/configs/defconfig#L1271), `CONFIG_MMC_SDHCI_MSM=y` [`#L1284`](https://github.com/sm7150-mainline/linux/blob/v7.2/arch/arm64/configs/defconfig#L1284). | **Fakta fragment; final belum terverifikasi** |
-| Loop device dan ext4? | `CONFIG_BLK_DEV_LOOP=y` [`defconfig#L306`](https://github.com/sm7150-mainline/linux/blob/v7.2/arch/arm64/configs/defconfig#L306); `CONFIG_EXT4_FS=y` [`#L1899`](https://github.com/sm7150-mainline/linux/blob/v7.2/arch/arm64/configs/defconfig#L1899). | **Fakta fragment; final belum terverifikasi** |
-| Apakah initramfs perlu penyesuaian untuk menunggu microSD/`KUNKUN`? | Secara konseptual.initramfs harus memiliki modul exFAT/MMC dan logic pencilan label. Saya tidak membaca initramfs, jadi tidak bisa menyatakan perlu diubah. | **Belum diketahui** |
-| Bagaimana rootfs `ubuntu.img` label `UTROOT` ditemukan? | Kernel punya ext4/loop di fragment. Penemuan label bergantung pada tools/script di initramfs (`blkid`/`findfs LABEL=UTROOT` atau sejenisnya), yang tidak saya baca. | **Belum diketahui** |
-| Ketergantungan Android-specific? | Kernel v7.2 `sm7150.config` masih memuat `CONFIG_ASHMEM=y`, `CONFIG_ANDROID=y`, `CONFIG_ANDROID_BINDER_IPC=y` di [`#L252-L254`](https://github.com/sm7150-mainline/linux/blob/v7.2/arch/arm64/configs/sm7150.config#L252-L254). Apakah userspace Ubuntu UT membutuhkannya tidak dibuktikan. | **Fakta kernel; kebutuhan userspace belum diketahui** |
+| Bisakah kernel v7.2 menjalankan initramfs Ubuntu sekarang? | Arsitektur AArch64 cocok dan `/init` tidak terikat boot header Android. Namun initramfs perlu adaptasi exFAT/modul, dan handoff initrd EFI harus disiapkan. | **INDIKASI + perlu adaptasi; runtime belum terverifikasi** |
+| Driver untuk microSD exFAT? | `CONFIG_EXFAT_FS=m` di [`sm7150.config#L223`](https://github.com/sm7150-mainline/linux/blob/v7.2/arch/arm64/configs/sm7150.config#L223). Initramfs UT tidak membawa modul; config UT 6.13.4 meng-override menjadi `=y`, tetapi v7.2 belum. `CONFIG_VFAT_FS=y` ada di [`defconfig#L1911`](https://github.com/sm7150-mainline/linux/blob/v7.2/arch/arm64/configs/defconfig#L1911), tetapi itu bukan exFAT. | **TERKONFIRMASI untuk fragment + artefak; final belum terverifikasi** |
+| MMC/SDHCI Qualcomm? | `CONFIG_MMC=y` [`defconfig#L1268`](https://github.com/sm7150-mainline/linux/blob/v7.2/arch/arm64/configs/defconfig#L1268), `CONFIG_MMC_SDHCI=y` [`#L1271`](https://github.com/sm7150-mainline/linux/blob/v7.2/arch/arm64/configs/defconfig#L1271), `CONFIG_MMC_SDHCI_MSM=y` [`#L1284`](https://github.com/sm7150-mainline/linux/blob/v7.2/arch/arm64/configs/defconfig#L1284). | **TERKONFIRMASI untuk fragment; final belum terverifikasi** |
+| Loop device dan ext4? | `CONFIG_BLK_DEV_LOOP=y` [`defconfig#L306`](https://github.com/sm7150-mainline/linux/blob/v7.2/arch/arm64/configs/defconfig#L306); `CONFIG_EXT4_FS=y` [`#L1899`](https://github.com/sm7150-mainline/linux/blob/v7.2/arch/arm64/configs/defconfig#L1899). | **TERKONFIRMASI untuk fragment; final belum terverifikasi** |
+| Apakah initramfs perlu penyesuaian untuk menunggu microSD/`KUNKUN`? | Initramfs sudah retry 20×1 detik dan mencoba fallback device, tetapi tidak ada string `KUNKUN`; label `UTROOT` di cmdline juga tidak cocok dengan label di dalam `ubuntu.img` sebelum loop device dibuat. | **TERKONFIRMASI perlu adaptasi identitas carrier** |
+| Bagaimana rootfs `ubuntu.img` label `UTROOT` ditemukan? | `/init` mencari `/ubuntu.img` pada carrier yang sudah di-mount, lalu memasangnya via loop ke `/newroot`. Label `UTROOT` pada image tidak dipakai pada tahap resolusi. ext4/loop ada di fragment. | **TERKONFIRMASI untuk logika `/init`; partisi nyata belum diketahui** |
+| Ketergantungan Android-specific? | Initramfs tidak memakai binder/ashmem/libhybris. Rootfs Ubuntu UT memuat libhybris/gbinder/Waydroid. Kernel v7.2 `sm7150.config` masih memuat `CONFIG_ASHMEM=y`, `CONFIG_ANDROID=y`, `CONFIG_ANDROID_BINDER_IPC=y` di [`#L252-L254`](https://github.com/sm7150-mainline/linux/blob/v7.2/arch/arm64/configs/sm7150.config#L252-L254), tetapi final belum diverifikasi. | **TERKONFIRMASI untuk artefak; kebutuhan runtime belum diketahui** |
 
 **Masalah initrd yang penting:** `bootcmd=bootefi bootmgr` tidak memberikan argumen initrd. Untuk UEFI, U-Boot dapat menyediakan initrd lewat LoadFile2, tetapi path-nya harus berada di `FilePathList[]` entri `Boot####`:
 
@@ -627,20 +627,20 @@ Data artefak UT berikut saya pakai sebagai **input pengguna**, bukan hasil inspe
 718:      ret = efi_initrd_register(NULL);
 ```
 
-Karena `CONFIG_EFI_LOAD_FILE2_INITRD` tidak saya lihat di `.config` final, ini tetap **belum terverifikasi**.
+Mekanisme ini `TERKONFIRMASI` pada source. Kitanya `CONFIG_EFI_LOAD_FILE2_INITRD` ber-`default y` di dalam `EFI_LOADER`, dan AArch64 mengarah ke `EFI_LOADER=y`; namun `.config` final U-Boot tetap belum dibaca, jadi status biner akhir adalah **BELUM DIKETAHUI**. Detail implementasi, format `Boot####`, batas ukuran, dan alternatif `bootefi` ada di [`UBUNTU_INITRAMFS_EFI_COMPATIBILITY.md`](UBUNTU_INITRAMFS_EFI_COMPATIBILITY.md).
 
 ---
 
 ### F. Perbandingan dengan artefak UT sekarang
 
-| Komponen | UT sekarang (data pengguna) | Kandidat U-Boot/v7.2 (fakta source) | Perubahan yang dibutuhkan | Risiko |
+| Komponen | UT sekarang (artefak dibaca) | Kandidat U-Boot/v7.2 (fakta source) | Perubahan yang dibutuhkan | Risiko |
 |---|---|---|---|---|
-| Kernel | Linux 6.13.4 | `v7.2`, EFI stub + ZBOOT fragment; default `vmlinuz.efi` bila `EFI_ZBOOT=y` | Kernel harus tersedia sebagai PE/EFI application, bukan sekadar `Image`/`Image.gz` | Format kernel final belum dibaca; EFI stub belum diuji |
-| Boot image | Android boot header v2 | U-Boot CI `mkbootimg` tanpa `--header_version`; DTB digabung ke kernel payload | Tidak bisa langsung memakai packaging UT lama untuk jalur `bootefi bootmgr` | Header/offset salah → firmware tidak menemukan payload |
-| DTB | Sweet tertanam di boot image | DTB U-Boot internal digabung ke `uboot-dtb`; kernel menerima DTB via config-table/`fdtfile`/`dtb=` | Pastikan DTB yang sampai ke kernel valid untuk sweet | ABL FDT atau distro DTB bisa berbeda; panel/touch berisiko |
-| Panel | Berdasarkan artefak 6.13.4 (tidak saya baca) | `samsung,ams667yr01` di DTS v7.2 | Cocokkan DTB kernel dengan panel sweet v7.2 | Panel hitam bila memakai DTB lama/ABL |
-| Initramfs | Mencari microSD exFAT `KUNKUN` | Harus dikirim sebagai initrd UEFI/LoadFile2; kernel punya `CONFIG_EXFAT_FS=m` | Pastikan initrd masuk `Boot####` FilePathList atau mekanisme `bootefi` lain | Android ramdisk tidak otomatis dipakai oleh `bootefi bootmgr` |
-| Rootfs | `ubuntu.img` ext4 `UTROOT` | Kernel punya ext4 + loop di defconfig | Initramfs harus menemukan/mount `LABEL=UTROOT` | Label/tools di initramfs belum diverifikasi |
+| Kernel | Linux 6.13.4; `Image.gz` hasil dekompresi PE/COFF ARM64 | `v7.2`, EFI stub + ZBOOT fragment; default `vmlinuz.efi` bila `EFI_ZBOOT=y` | Kernel harus tersedia sebagai PE/EFI application di ESP | Format kernel final v7.2 belum dibaca; EFI stub belum diuji |
+| Boot image | Android header v2 valid; `dtb_size=90088`, `dtb_addr=0x01f00000` | U-Boot `bootefi bootmgr` tidak memakai header Android | Tidak bisa langsung memakai packaging UT lama untuk jalur `bootefi bootmgr` | Header/offset Android tidak relevan pada jalur EFI |
+| DTB | DTB sweet di header v2, hash cocok | DTB U-Boot internal digabung ke `uboot-dtb`; kernel menerima DTB via config-table/`fdtfile`/`dtb=` | Pastikan DTB yang sampai ke kernel valid untuk sweet | ABL FDT atau distro DTB bisa berbeda; panel/touch berisiko |
+| Panel | DTB 6.13.4 tersedia; isi panel tidak dianalisis di laporan ini | `samsung,ams667yr01` di DTS v7.2 | Cocokkan DTB kernel dengan panel sweet v7.2 | Panel hitam bila memakai DTB lama/ABL |
+| Initramfs | Tanpa modul, tanpa string `KUNKUN`, retry 20×1 detik, fallback device | Harus dikirim sebagai initrd UEFI/LoadFile2; `CONFIG_EXFAT_FS=m` di fragment | Pastikan initrd masuk `Boot####` FilePathList/argumen `bootefi`, dan exFAT tersedia sebelum rootfs | Android ramdisk tidak otomatis dipakai; carrier exFAT gagal bila modul tidak ikut |
+| Rootfs | `ubuntu.img` ext4 `UTROOT`; modul hanya `6.13.4-sm7150+`; firmware sweet ada | Kernel punya ext4 + loop di defconfig | Sediakan modul v7.2 atau pastikan driver built-in; `/init` memakai `/ubuntu.img`, bukan label image | Modul 6.13.4 tidak cocok untuk v7.2 |
 | Console | Tidak dijelaskan | DTS `console=null`, env `stdout=serial,vidconsole`, console record ada di fragment | Logging tidak bergantung pada UART | Jika vidconsole/console record tidak aktif di biner final, diagnosis sulit |
 | Status boot | Belum terbukti boot di perangkat | Belum ada runtime test | Validasi bertahap | Tidak boleh dianggap PMOS/UT sudah boot |
 
@@ -671,13 +671,11 @@ Berikut adalah penafsiran, bukan fakta runtime:
 - File kernel hasil build: apakah benar `vmlinuz.efi`, ukurannya, header PE-nya, dan apakah dapat dimuat U-Boot.
 - Isi asset `u-boot-sm7150-xiaomi-sweet.img`; asset tidak diunduh.
 - Isi ESP: partisi, FAT, `BOOTAA64.EFI`, `ubootefi.var`, entri `BootOrder`/`Boot####`, DTB di `/dtb/...`, dan path initrd di `FilePathList[]`.
-- Isi initramfs UT: modul exFAT/MMC/ext4/loop, script pencarian label `KUNKUN`, dan kemampuan mount `UTROOT`.
-- Keberadaan firmware `qcom/sm7150/xiaomi/sweet/*.mbn` di rootfs.
+- Konfigurasi final v7.2/U-Boot dan perilaku runtime modul hybris/gbinder serta firmware sweet setelah boot; isi initramfs/rootfs 6.13.4 sudah dibaca di laporan lanjutan.
 - Pilihan runtime internal FDT vs external ABL FDT di sweet.
 - Apakah `bootefi bootmgr` benar-benar menemukan entri boot dan apakah `efi_install_fdt()` memakai FDT internal/distro/load-option saat runtime.
 - Apakah perangkat pernah boot sampai userspace dengan kernel UT 6.13.4 maupun kombinasi U-Boot/v7.2 ini.
 - Log GitHub Actions spesifik yang menghasilkan asset release `2025-12-02`.
-- Isi `PMOS_SWEET_BASELINE_MIGRATION.md` karena berkas tersebut tidak ditemukan di direktori kerja.
 
 ---
 
@@ -700,4 +698,4 @@ Semua tahap di bawah adalah rencana. Tidak ada flash, reboot, fastboot, `dd`, at
 
 **NEEDS MORE SOURCE EVIDENCE**
 
-Alasan singkat: arsitektur dan source menunjukkan jalur U-Boot → EFI → kernel v7.2 dimungkinkan, tetapi konfigurasi final, kernel image final, isi ESP, initrd UEFI, isi initramfs/rootfs, dan perilaku runtime tidak terverifikasi. Karena itu belum dapat dinyatakan siap untuk tahap perangkat, dan tidak ada bukti architecture mismatch yang memblokir secara permanen.
+Alasan singkat: arsitektur dan source menunjukkan jalur U-Boot → EFI → kernel v7.2 dimungkinkan, tetapi konfigurasi final, kernel image final, isi ESP, initrd UEFI, dan perilaku runtime tidak terverifikasi. Isi initramfs/rootfs kini dibaca di [`UBUNTU_INITRAMFS_EFI_COMPATIBILITY.md`](UBUNTU_INITRAMFS_EFI_COMPATIBILITY.md) dan menghasilkan keputusan **`INITRAMFS NEEDS ADAPTATION`**, tetapi itu tidak mengubah status laporan ini. Belum dapat dinyatakan siap untuk tahap perangkat, dan tidak ada bukti architecture mismatch yang memblokir secara permanen.
