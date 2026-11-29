@@ -1,150 +1,421 @@
 #!/bin/sh
-# Initramfs minimal untuk UT 24.04 mainline sweet.
-# Storage/filesystem sudah =y di kernel, jadi tidak perlu modprobe di tahap ini.
-# Format utroot: <dev-spec>:<path-di-filesystem>
-#   dev-spec: /dev/..., LABEL=..., UUID=..., atau PARTUUID=...
-# Jika blkid belum melihat LABEL/UUID, fallback device dicoba otomatis.
+# Initramfs direct-ext4 untuk UT 24.04.5 sweet / kernel 7.1.0-sm7150+.
+# Implementasi TAHAP 4B.5 sesuai docs/boot/INITRAMFS_DIRECT_EXT4_DESIGN.md.
+# Root: LABEL=UTROOT pada partisi ext4. Tanpa ubuntu.img, loop, exFAT, fsck.
 
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 
-fail() {
-    echo "UT-INITRAMFS: $*" >&2
-    echo "UT-INITRAMFS: dropping to shell" >&2
+LABEL_WANTED=UTROOT
+FSTYPE_WANTED=ext4
+MAX_RETRY=30
+NEWROOT=/newroot
+
+# CPIO memuat /bin/busybox, tetapi tidak punya symlink bin/stat maupun bin/ls.
+# Karena itu applet stat dan ls dipanggil langsung dari /bin/busybox.
+
+ROOT_SPEC=""
+ROOT_KIND=""
+ROOT_VALUE=""
+
+NEWROOT_MOUNTED=0
+NEWROOT_DEV=0
+NEWROOT_PROC=0
+NEWROOT_SYS=0
+UNIQUE_LABEL_DEV=""
+UNIQUE_LABEL_ID=""
+CANDIDATES=""
+CANDIDATE_IDS=""
+ROOT_DEV=""
+
+log() {
+    echo "UT-INITRAMFS: $*"
+}
+
+probe_blkid() {
+    blkid -c /dev/null "$@" 2>/dev/null
+}
+
+# Identitas fisik block device: major:minor dari stat -L (hex).
+# -L mengikuti symlink /dev/disk/by-* ke device node tujuan.
+# Memakai /bin/busybox langsung karena symlink bin/stat tidak dijamin ada.
+device_id() {
+    di_dev=$1
+    di_id=$(/bin/busybox stat -L -c '%t:%T' "$di_dev" 2>/dev/null) || return 1
+    [ -n "$di_id" ] || return 1
+    printf '%s\n' "$di_id"
+}
+
+same_device() {
+    sd_a=$(device_id "$1") || return 1
+    sd_b=$(device_id "$2") || return 1
+    [ "$sd_a" = "$sd_b" ]
+}
+
+mounted_at() {
+    mnt_target=$1
+    mnt_a=
+    mnt_b=
+    mnt_c=
+    while read -r mnt_a mnt_b mnt_c; do
+        [ "$mnt_b" = "$mnt_target" ] && return 0
+    done < /proc/mounts 2>/dev/null
+    return 1
+}
+
+console_openable() {
+    con_dev=$1
+    [ -c "$con_dev" ] || return 1
+    /bin/sh -c 'exec 3<>"$1"' /bin/sh "$con_dev" 2>/dev/null
+}
+
+show_diagnostics() {
+    log "cmdline = $(cat /proc/cmdline 2>/dev/null)"
+    log "blkid:"
+    probe_blkid || true
+    log "/proc/partitions:"
+    cat /proc/partitions 2>/dev/null || true
+    log "candidate devices:"
+    /bin/busybox ls -l /dev/mmcblk* /dev/mmcblk*p2 /dev/mmcblk*p1 2>/dev/null || true
+}
+
+recovery_shell() {
+    if console_openable /dev/console; then
+        log "recovery: /dev/console tersedia; shell interaktif"
+        exec /bin/sh < /dev/console > /dev/console 2>&1
+    fi
+    log "WARNING: /dev/console tidak dapat dibuka; memakai stdio bawaan kernel"
     exec /bin/sh
 }
 
-resolve_dev() {
-    case "$1" in
-        LABEL=*|UUID=*)
-            # BusyBox blkid tidak mendukung -L/-U/-p/-t/-o/-s seperti
-            # util-linux. Parse keluaran teksnya: /dev/xxx: LABEL="..." ...
-            key=${1%%=*}
-            val=${1#*=}
-            blkid 2>/dev/null | {
-                while IFS= read -r line; do
-                    case "$line" in
-                        *"$key=\"$val\""*)
-                            printf '%s\n' "${line%%:*}"
-                            exit 0
-                            ;;
-                    esac
-                done
-                exit 1
-            }
-            ;;
-        PARTUUID=*)
-            # BusyBox blkid tidak melaporkan PARTUUID. Gagalkan saja supaya
-            # kandidat fallback dipakai; jangan menebak nama device.
-            return 1
-            ;;
-        *)
-            printf '%s' "$1"
-            ;;
-    esac
+fail() {
+    log "GAGAL: $*" >&2
+    show_diagnostics >&2
+    log "masuk shell recovery" >&2
+    recovery_shell
 }
 
-UMOUNT_CARRIER=0
-LOOP_DEV=""
-
-cleanup_failed_try() {
-    [ -n "$LOOP_DEV" ] && losetup -d "$LOOP_DEV" 2>/dev/null
-    [ "$UMOUNT_CARRIER" -eq 1 ] && umount /run/utroot 2>/dev/null || true
-    LOOP_DEV=""
-    UMOUNT_CARRIER=0
+cleanup_newroot() {
+    cd / 2>/dev/null || true
+    [ "$NEWROOT_SYS" -eq 1 ] && umount "$NEWROOT/sys" 2>/dev/null || true
+    [ "$NEWROOT_PROC" -eq 1 ] && umount "$NEWROOT/proc" 2>/dev/null || true
+    [ "$NEWROOT_DEV" -eq 1 ] && umount "$NEWROOT/dev" 2>/dev/null || true
+    [ "$NEWROOT_MOUNTED" -eq 1 ] && umount "$NEWROOT" 2>/dev/null || true
+    NEWROOT_SYS=0
+    NEWROOT_PROC=0
+    NEWROOT_DEV=0
+    NEWROOT_MOUNTED=0
 }
 
-try_root() {
-    spec="$1"
-    sdev="${spec%%:*}"
-    simg="${spec#*:}"
-    [ "$sdev" != "$spec" ] || return 1
-
-    dev=$(resolve_dev "$sdev")
-    [ -b "$dev" ] || return 1
-
-    case "$simg" in
-        /*) IMGPATH="/run/utroot$simg" ;;
-        *)  IMGPATH="/run/utroot/$simg" ;;
+blkid_value() {
+    bv_dev=$1
+    bv_key=$2
+    bv_pattern="$bv_key=\""
+    bv_value=$(probe_blkid -s "$bv_key" -o value "$bv_dev") && {
+        [ -n "$bv_value" ] || return 1
+        printf '%s\n' "$bv_value"
+        return 0
+    }
+    bv_line=$(probe_blkid "$bv_dev") || return 1
+    case "$bv_line" in
+        *"$bv_pattern"*)
+            bv_rest=${bv_line#*"$bv_pattern"}
+            bv_value=${bv_rest%%\"*}
+            [ -n "$bv_value" ] || return 1
+            printf '%s\n' "$bv_value"
+            return 0
+            ;;
     esac
+    return 1
+}
 
-    echo "UT-INITRAMFS: coba $sdev ($dev) -> $IMGPATH"
+list_label_devices() {
+    probe_blkid | {
+        while IFS= read -r ll_line; do
+            ll_dev=${ll_line%%:*}
+            case "$ll_line" in
+                *"LABEL=\"$LABEL_WANTED\""*) printf '%s\n' "$ll_dev" ;;
+            esac
+        done
+    }
+}
 
-    mount -t "$UTFSTYPE" -o "$UTOPTS" "$dev" /run/utroot || return 1
-    UMOUNT_CARRIER=1
-
-    if [ ! -f "$IMGPATH" ]; then
-        echo "UT-INITRAMFS: image tidak ada: $IMGPATH"
-        cleanup_failed_try
+# Hitung filesystem unik berdasarkan major/minor, bukan string path.
+# return: 0 = tepat satu, 1 = tidak ada, 2 = duplikat
+unique_label_device() {
+    ul_ids=""
+    ul_count=0
+    UNIQUE_LABEL_DEV=""
+    UNIQUE_LABEL_ID=""
+    for ul_dev in $(list_label_devices); do
+        ul_id=$(device_id "$ul_dev") || continue
+        [ -n "$ul_id" ] || continue
+        case " $ul_ids " in
+            *" $ul_id "*) continue ;;
+        esac
+        ul_ids="$ul_ids $ul_id"
+        ul_count=$((ul_count + 1))
+        UNIQUE_LABEL_DEV=$ul_dev
+        UNIQUE_LABEL_ID=$ul_id
+    done
+    if [ "$ul_count" -gt 1 ]; then
+        log "LABEL=$LABEL_WANTED ditemukan pada $ul_count device fisik berbeda: $ul_ids"
+        probe_blkid || true
+        return 2
+    fi
+    if [ "$ul_count" -eq 0 ]; then
+        log "LABEL=$LABEL_WANTED belum ditemukan"
         return 1
     fi
-
-    LOOP_DEV=$(losetup -f 2>/dev/null) || {
-        echo "UT-INITRAMFS: losetup -f gagal"
-        cleanup_failed_try
-        return 1
-    }
-
-    losetup "$LOOP_DEV" "$IMGPATH" 2>/dev/null || {
-        echo "UT-INITRAMFS: gagal pasang $IMGPATH ke $LOOP_DEV"
-        cleanup_failed_try
-        return 1
-    }
-
-    mount -o rw "$LOOP_DEV" /newroot || {
-        echo "UT-INITRAMFS: gagal mount rootfs image"
-        cleanup_failed_try
-        return 1
-    }
-
-    echo "UT-INITRAMFS: rootfs aktif dari $dev:$simg"
+    log "LABEL=$LABEL_WANTED unik: $UNIQUE_LABEL_DEV id=$UNIQUE_LABEL_ID"
     return 0
 }
 
-mkdir -p /dev /proc /sys /newroot /run/utroot
-mount -t devtmpfs devtmpfs /dev || fail "devtmpfs gagal"
-mount -t proc proc /proc || fail "proc gagal"
-mount -t sysfs sysfs /sys || fail "sysfs gagal"
+verify_candidate() {
+    vc_dev=$1
+    [ -b "$vc_dev" ] || {
+        log "$vc_dev bukan block device yang tersedia"
+        return 1
+    }
+    vc_id=$(device_id "$vc_dev") || {
+        log "identitas $vc_dev tidak terbaca"
+        return 1
+    }
+    if [ "$vc_id" != "$UNIQUE_LABEL_ID" ]; then
+        log "$vc_dev ditolak: id=$vc_id, LABEL=$LABEL_WANTED ada di id=$UNIQUE_LABEL_ID"
+        return 1
+    fi
+    vc_type=$(blkid_value "$vc_dev" TYPE 2>/dev/null || true)
+    if [ "$vc_type" != "$FSTYPE_WANTED" ]; then
+        log "$vc_dev ditolak: TYPE=${vc_type:-unknown}, diharapkan $FSTYPE_WANTED"
+        return 1
+    fi
+    vc_label=$(blkid_value "$vc_dev" LABEL 2>/dev/null || true)
+    if [ "$vc_label" != "$LABEL_WANTED" ]; then
+        log "$vc_dev ditolak: LABEL=${vc_label:-none}, diharapkan $LABEL_WANTED"
+        return 1
+    fi
+    if [ "$ROOT_KIND" = uuid ]; then
+        vc_uuid=$(blkid_value "$vc_dev" UUID 2>/dev/null || true)
+        if [ "$vc_uuid" != "$ROOT_VALUE" ]; then
+            log "$vc_dev ditolak: UUID=${vc_uuid:-none}, diharapkan $ROOT_VALUE"
+            return 1
+        fi
+    fi
+    return 0
+}
 
-UTROOT=""
-UTFALLBACK=""
-UTOPTS="ro"
-UTFSTYPE="auto"
-for token in $(cat /proc/cmdline); do
-    case "$token" in
-        utroot=*)          UTROOT="${token#utroot=}" ;;
-        utroot_fallback=*) UTFALLBACK="${token#utroot_fallback=}" ;;
-        utroot_opts=*)     UTOPTS="${token#utroot_opts=}" ;;
-        utroot_fstype=*)   UTFSTYPE="${token#utroot_fstype=}" ;;
+add_candidate() {
+    ac_dev=$1
+    [ -n "$ac_dev" ] || return 0
+    ac_id=$(device_id "$ac_dev" 2>/dev/null) || ac_id=""
+    if [ -n "$ac_id" ]; then
+        case " $CANDIDATE_IDS " in
+            *" $ac_id "*) return 0 ;;
+        esac
+        CANDIDATE_IDS="$CANDIDATE_IDS $ac_id"
+    else
+        case " $CANDIDATES " in
+            *" $ac_dev "*) return 0 ;;
+        esac
+    fi
+    CANDIDATES="$CANDIDATES $ac_dev"
+}
+
+# return: 0 = kandidat siap, 1 = belum tersedia (retry)
+build_candidates() {
+    CANDIDATES=""
+    CANDIDATE_IDS=""
+    case "$ROOT_KIND" in
+        label)
+            add_candidate "$UNIQUE_LABEL_DEV"
+            # Fallback hanya untuk mode label/default; dedupe by identity.
+            add_candidate /dev/mmcblk0p2
+            add_candidate /dev/mmcblk1p2
+            ;;
+        uuid)
+            bc_resolved=$(probe_blkid -U "$ROOT_VALUE") || bc_resolved=""
+            [ -n "$bc_resolved" ] || {
+                log "UUID=$ROOT_VALUE belum tersedia"
+                return 1
+            }
+            bc_uuid=$(blkid_value "$bc_resolved" UUID 2>/dev/null || true)
+            if [ "$bc_uuid" != "$ROOT_VALUE" ]; then
+                fail "UUID=$ROOT_VALUE tidak cocok pada $bc_resolved"
+            fi
+            if ! same_device "$bc_resolved" "$UNIQUE_LABEL_DEV"; then
+                fail "root=UUID=$ROOT_VALUE menunjuk device berbeda dari LABEL=$LABEL_WANTED"
+            fi
+            add_candidate "$bc_resolved"
+            ;;
+        dev)
+            if [ ! -e "$ROOT_VALUE" ]; then
+                log "root=$ROOT_VALUE belum tersedia"
+                return 1
+            fi
+            [ -b "$ROOT_VALUE" ] || fail "root=$ROOT_VALUE bukan block device"
+            if ! same_device "$ROOT_VALUE" "$UNIQUE_LABEL_DEV"; then
+                fail "root=$ROOT_VALUE menunjuk device berbeda dari LABEL=$LABEL_WANTED"
+            fi
+            add_candidate "$ROOT_VALUE"
+            ;;
+        *)
+            fail "ROOT_KIND tidak dikenal: $ROOT_KIND"
+            ;;
     esac
-done
+    return 0
+}
 
-[ -n "$UTROOT" ] || fail "utroot tidak ada di cmdline"
+parse_cmdline() {
+    pc_fs=ext4
+    pc_root_seen=0
+    for pc_token in $(cat /proc/cmdline 2>/dev/null); do
+        case "$pc_token" in
+            root=*)       ROOT_SPEC=${pc_token#root=}; pc_root_seen=1 ;;
+            rootfstype=*) pc_fs=${pc_token#rootfstype=} ;;
+        esac
+    done
+    if [ "$pc_root_seen" -eq 0 ]; then
+        ROOT_SPEC="LABEL=$LABEL_WANTED"
+    fi
+    [ -n "$ROOT_SPEC" ] || fail "root= kosong tidak diizinkan"
+    [ "$pc_fs" = ext4 ] || fail "rootfstype harus ext4, ditemukan: $pc_fs"
+    FSTYPE_WANTED=$pc_fs
 
-SPEC="${UTROOT%%:*}"
-IMG="${UTROOT#*:}"
-[ "$SPEC" != "$UTROOT" ] || fail "format utroot harus <dev>:<path>"
+    case "$ROOT_SPEC" in
+        LABEL=*)
+            pc_value=${ROOT_SPEC#LABEL=}
+            [ "$pc_value" = "$LABEL_WANTED" ] || fail "root=LABEL hanya mendukung $LABEL_WANTED, ditemukan: $ROOT_SPEC"
+            ROOT_KIND=label
+            ROOT_VALUE=$pc_value
+            ;;
+        UUID=*)
+            pc_value=${ROOT_SPEC#UUID=}
+            [ -n "$pc_value" ] || fail "root=UUID kosong"
+            ROOT_KIND=uuid
+            ROOT_VALUE=$pc_value
+            ;;
+        /dev/*)
+            pc_value=$ROOT_SPEC
+            [ "$pc_value" != "/dev/" ] || fail "root=/dev tidak lengkap"
+            ROOT_KIND=dev
+            ROOT_VALUE=$pc_value
+            ;;
+        *)
+            fail "spesifikasi root= tidak dikenal: $ROOT_SPEC"
+            ;;
+    esac
+}
 
-# Kandidat utama dari cmdline, opsional fallback dari cmdline, lalu device
-# umum. rootwait tidak membantu di sini karena root=/dev/ram0, jadi kita
-# mencoba ulang beberapa kali sambil menunggu probe mmc/usb selesai.
-CANDIDATES="$UTROOT"
-[ -n "$UTFALLBACK" ] && CANDIDATES="$CANDIDATES $UTFALLBACK"
-for dev in /dev/mmcblk0p1 /dev/mmcblk1p1 /dev/sda1 /dev/block/mmcblk0p1; do
-    CANDIDATES="$CANDIDATES $dev:$IMG"
-done
+try_root() {
+    tr_dev=$1
+    verify_candidate "$tr_dev" || return 1
+    if ! mount -o ro -t "$FSTYPE_WANTED" "$tr_dev" "$NEWROOT"; then
+        log "mount ro gagal: $tr_dev"
+        return 1
+    fi
+    NEWROOT_MOUNTED=1
+    if [ ! -f "$NEWROOT/sbin/init" ] || [ ! -x "$NEWROOT/sbin/init" ]; then
+        log "/sbin/init tidak ada atau tidak executable di $tr_dev"
+        cleanup_newroot
+        return 1
+    fi
+    log "root terverifikasi: $tr_dev LABEL=$LABEL_WANTED TYPE=$FSTYPE_WANTED id=$UNIQUE_LABEL_ID"
+    ROOT_DEV=$tr_dev
+    return 0
+}
+
+# --- early boot mounts ---
+mkdir -p /dev /proc /sys "$NEWROOT"
+mounted_at /dev  || mount -t devtmpfs devtmpfs /dev  || fail "mount devtmpfs /dev gagal"
+mounted_at /proc || mount -t proc proc /proc         || fail "mount proc /proc gagal"
+mounted_at /sys  || mount -t sysfs sysfs /sys        || fail "mount sysfs /sys gagal"
+
+parse_cmdline
 
 attempt=1
-while [ "$attempt" -le 20 ]; do
-    for spec in $CANDIDATES; do
-        if try_root "$spec"; then
-            cd /newroot || fail "chdir /newroot gagal"
-            umount /run/utroot 2>/dev/null || true
-            exec switch_root /newroot /sbin/init
+while [ "$attempt" -le "$MAX_RETRY" ]; do
+    unique_label_device
+    ul_rc=$?
+    if [ "$ul_rc" -eq 2 ]; then
+        fail "duplikat LABEL=$LABEL_WANTED pada device fisik berbeda; pencarian dihentikan"
+    fi
+    if [ "$ul_rc" -ne 0 ]; then
+        log "root belum ada, retry $attempt/$MAX_RETRY"
+        attempt=$((attempt + 1))
+        sleep 1
+        continue
+    fi
+
+    ur_type=$(blkid_value "$UNIQUE_LABEL_DEV" TYPE 2>/dev/null || true)
+    if [ "$ur_type" != "$FSTYPE_WANTED" ]; then
+        fail "LABEL=$LABEL_WANTED unik di $UNIQUE_LABEL_DEV tetapi TYPE=${ur_type:-unknown}, diharapkan $FSTYPE_WANTED"
+    fi
+
+    if ! build_candidates; then
+        log "kandidat root belum siap, retry $attempt/$MAX_RETRY"
+        attempt=$((attempt + 1))
+        sleep 1
+        continue
+    fi
+
+    for tr_dev in $CANDIDATES; do
+        if try_root "$tr_dev"; then
+            mkdir -p "$NEWROOT/dev" "$NEWROOT/proc" "$NEWROOT/sys" "$NEWROOT/run"
+
+            if mounted_at "$NEWROOT/dev"; then
+                NEWROOT_DEV=1
+            elif mount -t devtmpfs devtmpfs "$NEWROOT/dev"; then
+                NEWROOT_DEV=1
+            else
+                cleanup_newroot
+                fail "mount /newroot/dev gagal"
+            fi
+
+            if mounted_at "$NEWROOT/proc"; then
+                NEWROOT_PROC=1
+            elif mount -t proc proc "$NEWROOT/proc"; then
+                NEWROOT_PROC=1
+            else
+                cleanup_newroot
+                fail "mount /newroot/proc gagal"
+            fi
+
+            if mounted_at "$NEWROOT/sys"; then
+                NEWROOT_SYS=1
+            elif mount -t sysfs sysfs "$NEWROOT/sys"; then
+                NEWROOT_SYS=1
+            else
+                cleanup_newroot
+                fail "mount /newroot/sys gagal"
+            fi
+
+            # BusyBox switch_root membuka -c /dev/console SETELAH chroot.
+            # Tanpa console yang dapat dibuka di root baru, handoff ditolak.
+            if ! console_openable "$NEWROOT/dev/console"; then
+                cleanup_newroot
+                fail "/newroot/dev/console tidak tersedia; switch_root -c /dev/console dibatalkan"
+            fi
+
+            mount -o remount,rw "$NEWROOT" || {
+                cleanup_newroot
+                fail "remount rw /newroot gagal"
+            }
+
+            cd "$NEWROOT" || {
+                cleanup_newroot
+                fail "chdir /newroot gagal"
+            }
+
+            # exec menggantikan PID 1. Tidak ada jalur recovery setelah
+            # switch_root berhasil dieksekusi.
+            log "handoff ke /sbin/init via switch_root -c /dev/console"
+            exec switch_root -c /dev/console "$NEWROOT" /sbin/init
         fi
     done
-    echo "UT-INITRAMFS: percobaan $attempt/20 gagal, tunggu probe device..."
+
+    log "root belum siap, retry $attempt/$MAX_RETRY"
     attempt=$((attempt + 1))
     sleep 1
 done
 
-fail "tidak menemukan rootfs. Periksa utroot, partisi pembawa, dan /ubuntu.img"
+fail "root LABEL=$LABEL_WANTED TYPE=$FSTYPE_WANTED tidak ditemukan dalam 30 detik"

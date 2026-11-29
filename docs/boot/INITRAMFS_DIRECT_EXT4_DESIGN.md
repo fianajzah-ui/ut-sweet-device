@@ -23,7 +23,7 @@ Ruang lingkup:
 - Menetapkan sumber kebenaran root = `LABEL=UTROOT` + `TYPE=ext4`, bukan nama device; identitas fisik device dibuktikan lewat major/minor (`stat -L`), bukan perbandingan string path.
 - Menjaga proses resolusi root bersifat read-only sampai root terverifikasi.
 - Menyediakan failure path yang diagnostik dan tidak melakukan `fsck` otomatis.
-- Menjadi acara dokumentasi sebelum implementasi `scripts/initramfs/init`, `build-initramfs.sh`, cmdline, rootfs, dan pipeline.
+- Menjadi acuan dokumentasi; `scripts/initramfs/init` telah diimplementasikan pada TAHAP 4B.5, sementara `build-initramfs.sh`, cmdline, rootfs, dan pipeline masih belum diubah.
 
 Di luar ruang lingkup:
 
@@ -203,24 +203,28 @@ Keduanya hanya diprobes pada mode label/default, tetap wajib lolos identitas uni
 
 ## 6. Penanganan kegagalan dan recovery
 
-**DESIGNED**
+**IMPLEMENTED / VERIFIED (harness statis)**
 
 Kegagalan yang ditangani di dalam skrip:
 
 | Kegagalan | Penanganan |
 |---|---|
+| parameter `root=` tidak valid | `fail()` + diagnostik + recovery shell |
 | `/dev`, `/proc`, atau `/sys` gagal dipasang | `fail()` + diagnostik + recovery shell |
 | Device belum muncul | retry 30×1 detik |
-| Label duplikat | gagal segera, diagnostik, recovery |
-| Bukan block device | kandidat ditolak, diagnostik |
-| `TYPE` bukan `ext4` | kandidat ditolak, diagnostik |
+| Identitas device tidak terbaca | kandidat ditolak, diagnostik |
+| Label duplikat pada device fisik berbeda | gagal segera, diagnostik, recovery |
+| Bukan block device | kandidat ditolak / `fail()` pada mode eksplisit |
+| `TYPE` bukan `ext4` | `fail()`, diagnostik |
 | `LABEL` bukan `UTROOT` | kandidat ditolak, diagnostik |
+| UUID tidak cocok / device berbeda | `fail()`, diagnostik |
 | mount `ro` gagal | kandidat ditolak, kandidat lain/retry |
 | `/sbin/init` tidak ada/tidak executable | cleanup mount, kandidat ditolak |
 | mount pseudo-fs `/newroot` gagal | cleanup berurutan, `fail()` |
+| `/newroot/dev/console` tidak dapat dibuka | cleanup, `fail()`; handoff dibatalkan |
 | remount `rw` gagal | cleanup, `fail()` |
 | `chdir /newroot` gagal | cleanup, `fail()` |
-| `exec switch_root` gagal dikembalikan ke shell | cleanup, `fail()` |
+| `exec switch_root` gagal | TIDAK dapat dipulihkan oleh skrip; PID 1 berhenti di BusyBox |
 
 Aturan cleanup:
 
@@ -250,7 +254,7 @@ Konsekuensi:
 - `-c /dev/console` dibuka **setelah** `chroot`, sehingga merujuk ke `/dev/console` di root baru.
 - Oleh karena itu `/newroot/dev/console` wajib tersedia dan dapat dibuka sebelum handoff.
 - `open_or_warn` hanya memberi peringatan bila gagal; ia tidak menghentikan `switch_root`. Stdio dapat tetap mengarah ke console lama yang sudah dihapus.
-- Skrip mengecek keberadaan dan keterbukaan `/newroot/dev/console` sebelum memakai `-c`.
+- Implementasi memeriksa `/newroot/dev/console` dengan `stat`-karakter plus uji buka baca/tulis. Bila gagal, skrip melakukan cleanup dan `fail()`; `switch_root` **tidak** dieksekusi. Handoff selalu memakai `switch_root -c /dev/console`.
 - Recovery shell mengecek `/dev/console` initramfs. Jika tidak dapat dibuka, skrip memakai stdio bawaan kernel dan mencatat status dengan jujur; tidak mengklaim sesi interaktif yang tidak benar.
 
 ### Batas switch_root
@@ -271,7 +275,7 @@ Dari CPIO canonical initramfs:
 - BusyBox: `ELF64 AArch64`, `EXEC`/static, versi `1.36.1 (Ubuntu 1:1.36.1-6ubuntu3.1)`.
 - Applet yang dibutuhkan dan terbukti ada di biner: `ls`, `find`, `mount`, `umount`, `switch_root`, `sh`, `sleep`, `cat`, `mkdir`.
 - Symlink yang sudah ada: `bin/cat`, `bin/echo`, `bin/losetup`, `bin/mkdir`, `bin/mount`, `bin/sh`, `bin/sleep`, `bin/switch_root`, `bin/umount`.
-- **Koreksi wajib:** `bin/ls` dan `bin/find` belum punya symlink; harus ditambahkan saat implementasi nanti.
+- **Koreksi wajib:** `bin/ls` dan `bin/find` belum punya symlink; harus ditambahkan saat CPIO dibangun nanti. Implementasi `/init` memanggil `/bin/busybox stat` dan `/bin/busybox ls` langsung, sehingga tidak bergantung pada symlink `bin/stat` maupun `bin/ls`.
 
 Audit applet 4B.4 (`busybox --list` pada biner CPIO):
 
@@ -386,14 +390,21 @@ scripts/build-all.sh  jalur boot.img + ubuntu.img
 - Perilaku `blkid` untuk multiple match dari manual dan string biner (`-c /dev/null means no cache`).
 - Uji parser BusyBox 1.36.1 ash terhadap contoh output `blkid`: ext4 dan vfat sama-sama terhitung bila `LABEL=UTROOT`.
 - Uji parser `root=` dengan BusyBox ash untuk 10 kasus cmdline, termasuk `root=/dev/disk/by-label/UTROOT` dan token `root=` ganda (nilai terakhir menang).
-- `sh -n` pada rancangan `/init` final memakai `sh` host dan BusyBox ash asli dari CPIO.
+- Implementasi `scripts/initramfs/init` (TAHAP 4B.5) lolos `sh -n` pada `sh` host dan BusyBox ash 1.36.1 dari CPIO. **PASS**
+- Harness identitas: alias `/dev/stdout` ↔ `/proc/self/fd/1` → `0:0` sama; `/dev/null` `1:3` vs `/dev/zero` `1:5` berbeda. **PASS**
+- Harness dedup label: dua alias → `RC=0`; alias + device fisik lain → `RC=2`; tanpa label → `RC=1`; label unik ber-`vfat` lolos dedup lalu gugur di `TYPE`. **PASS**
+- Harness parsing 15 kasus `root=` termasuk token ganda, `root=` kosong, `UUID=` kosong, `/dev/` tidak lengkap, dan `rootfstype=btrfs`. **PASS**
+- Harness retry: 30 retry + 30 `sleep` saat label tidak ada maupun kandidat belum siap; duplikat → 0 retry, gagal segera. **PASS**
+- Harness urutan mount/verifikasi: early mounts → parse → unique → build → `try_root` (verify → `mount ro` → cek `/sbin/init`) → pseudo-fs `/newroot` → console → `remount,rw` → `cd` → `switch_root -c /dev/console`. **PASS**
+- Harness kegagalan: console gagal → cleanup + `fail()` tanpa handoff; `remount` gagal → cleanup + `fail()`; `mount ro` gagal → kandidat ditolak; `/sbin/init` tidak ada → cleanup + kandidat ditolak. **PASS**
 - Konfigurasi kernel untuk virtio-blk, PL011, ext4, devtmpfs, sysfs, gzip.
-- Status git repository: clean pada commit audit sebelumnya `cd056fe`, branch `main`, remote `fianajzah-ui/ut-sweet-device`.
+- Status git repository: clean pada commit audit sebelumnya `9901fdf`, branch `main`, remote `fianajzah-ui/ut-sweet-device`.
 
 ### Belum dilakukan — **NOT TESTED / BLOCKED**
 
-- `sh -n` pada `/init` hasil implementasi nanti.
-- Uji identitas major/minor pada block device sweet yang sebenarnya (lingkungan audit hanya dapat memakai device stand-in karena `/dev/block` tidak dapat diakses).
+- Uji identitas major/minor pada block device sweet yang sebenarnya (lingkungan audit hanya dapat memakai device stand-in karena `/dev/block` tidak dapat diakses). **NOT TESTED**
+- Uji `blkid` nyata terhadap partisi ext4 berlabel `UTROOT` di perangkat. **NOT TESTED**
+- Uji `mount ro` → `remount,rw` → `switch_root -c /dev/console` pada kernel yang sebenarnya. **NOT TESTED**
 - `gzip -t`, `cpio -it`, hash CPIO final.
 - QEMU uji logika initramfs.
 - QEMU/U-Boot uji jalur EFI.
@@ -451,10 +462,11 @@ Status saat ini:
 - Audit TAHAP 4B.3 selesai: duplikasi label, cache `blkid`, dan semantik `root=` difinalisasi. **VERIFIED**
 - Audit TAHAP 4B.4 selesai: identitas block device dipilih berdasarkan `stat -L` major/minor; alias path dianalisis. **VERIFIED**
 - Identitas pada block device sweet nyata belum diuji; hanya mekanisme `stat -L` yang terverifikasi pada device stand-in. **NOT TESTED**
-- Dokumen ini diperbarui sebagai satu-satunya perubahan. **VERIFIED**
+- Implementasi TAHAP 4B.5: `scripts/initramfs/init` dibuat sesuai Lampiran A dan lulus uji statis/harness. **VERIFIED**
+- Dokumen ini diperbarui agar Lampiran A identik dengan implementasi. **VERIFIED**
 - Kernel v7.2 branch/commit tervalidasi: `fd78d17954a86ea6ceb0c535e618ea129e09f8dd`, run `46276478812`. **VERIFIED**
 - Rootfs final belum tersedia; integrasi 893 modul dan firmware belum selesai. **BLOCKED**
-- Implementasi `/init`, `build-initramfs.sh`, cmdline, pipeline: **DESIGNED**, belum diubah.
+- `build-initramfs.sh`, cmdline, pipeline, workflow: **DESIGNED**, belum diubah.
 - CPIO belum dibangun/direpack. **BLOCKED**
 - QEMU belum dijalankan. **BLOCKED**
 - Boot sweet belum diuji. **BLOCKED**
@@ -464,7 +476,7 @@ Tahap berikutnya, setelah izin tulis diberikan:
 1. Kunci artefak v7.2 sebagai satu-satunya sumber kernel; jangan jalankan `build-kernel.sh` lama.
 2. Selaraskan `pins.env`, `env.sh`, `fetch-kernel.sh`, `build-kernel.sh`, `build-all.sh` ke v7.2 atau buat jalur baru yang memakai artefak GitHub.
 3. Bangun rootfs final: ext4 `UTROOT`, 893 modul, `depmod -a 7.1.0-sm7150+`, firmware path DTB, DTB sweet, perbaiki `modules-load.d`.
-4. Terapkan rancangan `/init` dan cmdline EFI.
+4. Terapkan cmdline EFI `console=tty0 ro root=LABEL=UTROOT rootfstype=ext4 rootwait init=/init` (`/init` sudah diterapkan).
 5. Perbarui `build-initramfs.sh`: tambah symlink `bin/ls`, `bin/find`; hapus `losetup`; pertahankan path loader/libc/libblkid.
 6. Repack dan verifikasi statis CPIO.
 7. Uji QEMU logika initramfs dengan kernel uji virtio-mmio.
@@ -475,11 +487,12 @@ Tidak ada klaim boot berhasil tanpa uji runtime nyata.
 
 ---
 
-## Lampiran A — Rancangan final `/init` (tekstual, belum ditulis ke repository)
+## Lampiran A — Implementasi `/init` (sumber: `scripts/initramfs/init`)
 
 ```sh
 #!/bin/sh
 # Initramfs direct-ext4 untuk UT 24.04.5 sweet / kernel 7.1.0-sm7150+.
+# Implementasi TAHAP 4B.5 sesuai docs/boot/INITRAMFS_DIRECT_EXT4_DESIGN.md.
 # Root: LABEL=UTROOT pada partisi ext4. Tanpa ubuntu.img, loop, exFAT, fsck.
 
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
@@ -489,10 +502,12 @@ FSTYPE_WANTED=ext4
 MAX_RETRY=30
 NEWROOT=/newroot
 
+# CPIO memuat /bin/busybox, tetapi tidak punya symlink bin/stat maupun bin/ls.
+# Karena itu applet stat dan ls dipanggil langsung dari /bin/busybox.
+
 ROOT_SPEC=""
 ROOT_KIND=""
 ROOT_VALUE=""
-FSTYPE_WANTED=ext4
 
 NEWROOT_MOUNTED=0
 NEWROOT_DEV=0
@@ -513,10 +528,11 @@ probe_blkid() {
 }
 
 # Identitas fisik block device: major:minor dari stat -L (hex).
-# -L penting agar symlink /dev/disk/by-* diikuti ke device node tujuan.
+# -L mengikuti symlink /dev/disk/by-* ke device node tujuan.
+# Memakai /bin/busybox langsung karena symlink bin/stat tidak dijamin ada.
 device_id() {
     di_dev=$1
-    di_id=$(stat -L -c '%t:%T' "$di_dev" 2>/dev/null) || return 1
+    di_id=$(/bin/busybox stat -L -c '%t:%T' "$di_dev" 2>/dev/null) || return 1
     [ -n "$di_id" ] || return 1
     printf '%s\n' "$di_id"
 }
@@ -551,7 +567,7 @@ show_diagnostics() {
     log "/proc/partitions:"
     cat /proc/partitions 2>/dev/null || true
     log "candidate devices:"
-    ls -l /dev/mmcblk* /dev/mmcblk*p2 /dev/mmcblk*p1 2>/dev/null || true
+    /bin/busybox ls -l /dev/mmcblk* /dev/mmcblk*p2 /dev/mmcblk*p1 2>/dev/null || true
 }
 
 recovery_shell() {
@@ -865,11 +881,11 @@ while [ "$attempt" -le "$MAX_RETRY" ]; do
                 fail "mount /newroot/sys gagal"
             fi
 
-            SWITCH_CONSOLE=""
-            if console_openable "$NEWROOT/dev/console"; then
-                SWITCH_CONSOLE="-c /dev/console"
-            else
-                log "WARNING: /newroot/dev/console tidak dapat dibuka; switch_root tanpa -c"
+            # BusyBox switch_root membuka -c /dev/console SETELAH chroot.
+            # Tanpa console yang dapat dibuka di root baru, handoff ditolak.
+            if ! console_openable "$NEWROOT/dev/console"; then
+                cleanup_newroot
+                fail "/newroot/dev/console tidak tersedia; switch_root -c /dev/console dibatalkan"
             fi
 
             mount -o remount,rw "$NEWROOT" || {
@@ -882,12 +898,10 @@ while [ "$attempt" -le "$MAX_RETRY" ]; do
                 fail "chdir /newroot gagal"
             }
 
-            log "handoff ke /sbin/init via switch_root $SWITCH_CONSOLE"
-            exec switch_root $SWITCH_CONSOLE "$NEWROOT" /sbin/init
-
-            log "ERROR: switch_root kembali ke shell setelah handoff"
-            cleanup_newroot
-            fail "handoff ke systemd gagal"
+            # exec menggantikan PID 1. Tidak ada jalur recovery setelah
+            # switch_root berhasil dieksekusi.
+            log "handoff ke /sbin/init via switch_root -c /dev/console"
+            exec switch_root -c /dev/console "$NEWROOT" /sbin/init
         fi
     done
 
