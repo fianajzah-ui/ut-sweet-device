@@ -20,7 +20,7 @@ Dokumen ini meresmikan rancangan initramfs direct-ext4 untuk Ubuntu Touch 24.04.
 Ruang lingkup:
 
 - Menggantikan jalur lama `ubuntu.img` + loop device dengan partisi ext4 langsung berlabel `UTROOT`.
-- Menetapkan sumber kebenaran root = `LABEL=UTROOT` + `TYPE=ext4`, bukan nama device.
+- Menetapkan sumber kebenaran root = `LABEL=UTROOT` + `TYPE=ext4`, bukan nama device; identitas fisik device dibuktikan lewat major/minor (`stat -L`), bukan perbandingan string path.
 - Menjaga proses resolusi root bersifat read-only sampai root terverifikasi.
 - Menyediakan failure path yang diagnostik dan tidak melakukan `fsck` otomatis.
 - Menjadi acara dokumentasi sebelum implementasi `scripts/initramfs/init`, `build-initramfs.sh`, cmdline, rootfs, dan pipeline.
@@ -54,8 +54,9 @@ Kernel 7.1.0-sm7150+ (Image hasil dekompresi zboot)
 /init (PID 1, BusyBox sh)
   mount /dev /proc /sys
   parse cmdline
-  blkid -c /dev/null → tepat satu LABEL=UTROOT, lalu pastikan TYPE=ext4
-  mount -o ro /dev/<p2> /newroot
+  blkid -c /dev/null → kumpulkan LABEL=UTROOT, dedup per major/minor (stat -L)
+  tepat satu identitas fisik, lalu pastikan TYPE=ext4
+  mount -o ro device-unik /newroot
   verifikasi /newroot/sbin/init
   mount pseudo-fs di /newroot
   mount -o remount,rw /newroot
@@ -100,58 +101,76 @@ Aturan:
 
 ## 4. Alur resolusi dan verifikasi root
 
-**VERIFIED (perilaku `blkid`/ash) / DESIGNED (rancangan `/init`)**
+**VERIFIED (perilaku `blkid`, ash, dan `stat`) / DESIGNED (rancangan `/init`)**
 
 1. Mount `/dev`, `/proc`, `/sys` di initramfs.
 2. Baca `/proc/cmdline`. Token yang dikenal: `root=`, `rootfstype=`.
 3. `rootfstype` selain `ext4` ditolak; default `ext4`.
-4. `root=` diparse secara tegas. Tidak ada token `root=` → `LABEL=UTROOT`. `root=` kosong atau tidak dikenal → ditolak.
+4. `root=` diparse secara tegas. Tidak ada token `root=` → `LABEL=UTROOT`. `root=` kosong atau tidak dikenal → ditolak. Token `root=` ganda → nilai terakhir yang menang.
 5. Probe `blkid` memakai `-c /dev/null` agar cache lama tidak memengaruhi hasil.
 6. Hitung **semua** device yang memiliki `LABEL="UTROOT"`, **tanpa** filter `TYPE`.
-7. Jika lebih dari satu device → pencarian root dihentikan, diagnostik ditampilkan, recovery shell. Tidak ada pemilihan acak.
-8. Jika nol device → retry 30×1 detik.
-9. Jika tepat satu device → verifikasi `TYPE=ext4`; bila bukan ext4 → gagal.
-10. Daftar kandidat dibangun dari `root=` (lihat "Semantik `root=`"). `root=` benar-benar menentukan kandidat, bukan hanya dibaca.
-11. Setiap kandidat wajib lolos: `[ -b "$dev" ]`, `LABEL=UTROOT`, `TYPE=ext4`, dan UUID cocok bila `root=UUID=...`.
-12. Mount `ro` ke `/newroot`.
-13. Verifikasi `/newroot/sbin/init` adalah file reguler dan executable.
-14. Mount `/newroot/dev`, `/newroot/proc`, `/newroot/sys`, `/newroot/run`.
-15. `mount -o remount,rw /newroot`.
-16. `exec switch_root ...`.
+7. Dedup hasil berdasarkan **identitas block device** (major/minor), bukan string path. Alias path yang menunjuk ke device fisik yang sama dihitung sekali.
+8. Jika lebih dari satu identitas fisik → pencarian dihentikan, diagnostik, recovery. Tidak ada pemilihan acak.
+9. Jika nol → retry 30×1 detik.
+10. Jika tepat satu identitas → verifikasi `TYPE=ext4`; bila bukan, gagal.
+11. Daftar kandidat dibangun dari `root=` dan dedup berdasarkan identitas yang sama.
+12. Setiap kandidat wajib lolos: `[ -b "$dev" ]`, identitas sama dengan device unik `LABEL=UTROOT`, `LABEL=UTROOT`, `TYPE=ext4`, dan UUID cocok bila `root=UUID=...`.
+13. Mount `ro` ke `/newroot`.
+14. Verifikasi `/newroot/sbin/init` adalah file reguler dan executable.
+15. Mount `/newroot/dev`, `/newroot/proc`, `/newroot/sys`, `/newroot/run`.
+16. `mount -o remount,rw /newroot`.
+17. `exec switch_root ...`.
+
+### Identitas perangkat block
+
+**VERIFIED / DESIGNED**
+
+- BusyBox 1.36.1 di CPIO memiliki applet `stat`, `readlink`, `ls`, `test`, `mount`, dan `ash`/`sh`. Ia **tidak** memiliki applet `blkid`; `blkid` adalah biner util-linux dinamis di `sbin/blkid`.
+- Sumber `coreutils/stat.c` BusyBox 1.36.1 menunjukkan opsi `-L` (*Follow links*) dan format `%t` = major device hex, `%T` = minor device hex. Kode memakai `stat()` bila `-L`, sedangkan `lstat()` bila tanpa `-L`. Tanpa `-L`, symlink tidak diikuti; karena itu rancangan wajib memakai `stat -L`.
+- Metode yang dipilih: **`stat -L -c '%t:%T' <path>`**, dibandingkan sebagai string. Ini langsung membaca major/minor device node, sehingga dua path berbeda yang menunjuk ke partisi fisik yang sama menghasilkan identitas sama.
+- Uji host read-only: `/dev/stdout` dan `/proc/self/fd/1` (dua alias target sama) keduanya menghasilkan `0:0`; `/dev/null` = `1:3` dan `/dev/zero` = `1:5`. Uji ini memakai device node stand-in karena block device pada lingkungan audit tidak dapat diakses; mekanisme `stat -L` identik untuk block device. **VERIFIED untuk mekanisme, NOT TESTED untuk block device sweet.**
+- `readlink -f` tersedia, tetapi tidak dijadikan penentu utama: initramfs memakai devtmpfs tanpa udev, sehingga `/dev/disk/by-label/...` dan `/dev/disk/by-uuid/...` tidak dijamin ada. Bila alias tersebut memang ada, `stat -L` tetap mengikuti symlink sampai ke device node.
+- `/sys/dev/block` tersedia secara struktural (`CONFIG_SYSFS=y`) dan dapat dipakai sebagai validasi sekunder, tetapi tidak diperlukan karena `stat -L` langsung memberikan major/minor. Tidak ada utilitas tambahan yang dibutuhkan.
+- `blkid` memberi path dan tag (`LABEL`, `UUID`, `TYPE`), bukan identitas perangkat yang independen dari path. Karena itu hasil `blkid` selalu diverifikasi ulang dengan `stat -L`.
 
 ### Duplikasi label
 
-**VERIFIED (perilaku `blkid` dan ash) / DESIGNED (mitigasi)**
+**VERIFIED (ash + stat) / DESIGNED (mitigasi)**
 
-- `blkid` dalam CPIO adalah util-linux dinamis. Help string di biner memuat `-c, --cache-file <file>` dengan keterangan `-c /dev/null means no cache`; manual `blkid(8)` juga menyatakan `/dev/null` memberi cache bersih. Rancangan memakai `blkid -c /dev/null` untuk semua probe.
-- Manual `blkid(8)` menyatakan bahwa `blkid -L` mengembalikan satu device prioritas tertinggi/pertama bila beberapa device cocok. Karena itu `blkid -L UTROOT` **tidak** dipakai sebagai satu-satunya keputusan.
-- Output default `full` berbentuk `/dev/<dev>: LABEL="..." UUID="..." TYPE="..." ...`. Parser ash memotong nama device dengan `${line%%:*}` dan mencocokkan tag memakai `case "$line" in *"LABEL=\"UTROOT\""*)`. Uji dengan BusyBox 1.36.1 ash asli dari CPIO berhasil memparse contoh baris ext4 **dan** contoh baris vfat berlabel `UTROOT`.
-- Penghitungan dilakukan terhadap tag `LABEL` saja; `TYPE` tidak dipakai sebagai filter saat menghitung. Uji ash menunjukkan dua baris `LABEL="UTROOT"` (satu `ext4`, satu `vfat`) terhitung sebagai **2**.
+- `blkid` dalam CPIO adalah util-linux dinamis. Help string biner memuat `-c /dev/null means no cache`; manual `blkid(8)` menyatakan `/dev/null` memberi cache bersih.
+- Manual `blkid(8)` menyatakan `blkid -L` mengembalikan satu device prioritas tertinggi/pertama bila beberapa device cocok; karenanya `blkid -L UTROOT` **tidak** dipakai sebagai satu-satunya keputusan.
+- Output default `full` berbentuk `/dev/<dev>: LABEL="..." UUID="..." TYPE="..." ...`. Parser ash memotong device dengan `${line%%:*}` dan mencocokkan `LABEL=\"UTROOT\"` memakai `case`. Uji ash berhasil memparse contoh ext4 dan vfat.
+- Penghitungan memakai tag `LABEL` saja; `TYPE` bukan filter saat menghitung.
+- **Koreksi 4B.4:** dedup dilakukan per `stat -L -c '%t:%T'`, bukan per string path. Dua baris yang merupakan alias device fisik sama dihitung **1**; dua device fisik berbeda dengan label sama dihitung **2**.
+- Uji harness ash: dua alias → `RC=0` (unik); alias + device berbeda → `RC=2` (duplikat); tanpa label → `RC=1`; label unik tetapi `vfat` → `RC=0` lalu gugur pada pemeriksaan `TYPE`.
 - Aturan akhir:
-  - `> 1` → gagal segera + diagnostik + recovery.
+  - `> 1` identitas fisik → gagal segera + diagnostik + recovery.
   - `= 0` → retry sampai 30 detik.
-  - `= 1` → `TYPE` device itu harus `ext4`; jika bukan, gagal.
+  - `= 1` → `TYPE` harus `ext4`; jika bukan, gagal.
 
 ### Semantik `root=`
 
-**DESIGNED / VERIFIED (parser ash)**
+**DESIGNED / VERIFIED (parser ash + stat)**
 
 | Cmdline | Perilaku |
 |---|---|
 | tidak ada `root=` | Default `LABEL=UTROOT`; kandidat = device unik `UTROOT` + fallback p2 |
-| `root=LABEL=UTROOT` | Diterima; tetap wajib lolos keunikan label dan `TYPE=ext4` |
-| `root=UUID=...` | Diterima sebagai identifikasi kandidat; device hasil resolusi UUID harus sama dengan device unik `LABEL=UTROOT`, UUID harus cocok, dan `TYPE=ext4` |
-| `root=/dev/...` | Diterima sebagai kandidat; harus merupakan block device yang sama dengan device unik `LABEL=UTROOT`, serta lolos `LABEL`/`TYPE` |
+| `root=LABEL=UTROOT` | Diterima; tetap wajib lolos keunikan label, identitas, dan `TYPE=ext4` |
+| `root=UUID=...` | Diterima; UUID harus cocok `blkid`, dan identitas `stat -L` device hasil `blkid -U` harus sama dengan device unik `LABEL=UTROOT`. Alias path diterima; device berbeda ditolak |
+| `root=/dev/...` | Diterima; path harus ada, berupa block device, dan identitasnya sama dengan device unik `LABEL=UTROOT`. Symlink/alias diterima; device berbeda ditolak |
 | `root=LABEL=<lain>`, `root=` kosong, atau spesifikasi tidak dikenal | Ditolak dengan pesan jelas; tidak diubah diam-diam menjadi `UTROOT` |
+| `root=` muncul lebih dari sekali | Nilai terakhir yang menang |
 
-Kandidat `UUID=` dan `/dev/...` digabungkan dengan pemeriksaan keunikan sebagai berikut:
+Kandidat `UUID=` dan `/dev/...` digabungkan dengan keunikan label sebagai berikut:
 
-1. Pemeriksaan keunikan `LABEL=UTROOT` berjalan lebih dulu dan menetapkan satu device acuan.
-2. `root=UUID=...` di-resolve lewat `blkid -U`; bila berbeda dari device acuan, gagal.
-3. `root=/dev/...` diverifikasi sebagai block device; bila berbeda dari device acuan, gagal.
-4. Fallback `/dev/mmcblk0p2` dan `/dev/mmcblk1p2` hanya dipakai pada mode label/default. Untuk `UUID=`/`/dev/` eksplisit, fallback dinonaktifkan agar `root=` tidak diabaikan.
+1. Keunikan `LABEL=UTROOT` ditetapkan lebih dulu sebagai device acuan (identitas `major:minor`).
+2. `root=UUID=...` di-resolve via `blkid -U`; UUID diverifikasi ulang pada device itu; identitasnya dibandingkan dengan acuan memakai `stat -L`.
+3. `root=/dev/...` dicek keberadaannya (`-e`), lalu tipenya (`-b`), lalu identitasnya dibandingkan dengan acuan. Path yang belum ada → retry; path yang ada tetapi bukan block device → gagal.
+4. Fallback `/dev/mmcblk0p2` dan `/dev/mmcblk1p2` hanya dipakai pada mode label/default, dan ikut didedup berdasarkan identitas. Untuk `UUID=`/`/dev/` eksplisit, fallback dinonaktifkan agar `root=` tidak diabaikan.
 
-Uji parser ash terhadap tujuh kasus cmdline menunjukkan: default, `LABEL=UTROOT`, `UUID=abc-123`, dan `/dev/mmcblk1p2` diterima; `LABEL=OTHER`, `root=bogus`, `root=`, `UUID=` kosong, dan `/dev/` tidak lengkap ditolak.
+Uji parser ash 10 kasus: default, `LABEL=UTROOT`, `UUID=u1`, `UUID=u2`, `/dev/mmcblk1p2`, `/dev/disk/by-label/UTROOT`, serta `LABEL=OTHER root=LABEL=UTROOT` diterima/diproses sesuai aturan; `LABEL=OTHER`, `root=`, dan `root=LABEL=UTROOT root=LABEL=OTHER` ditolak.
+
+Uji lanjutan `build_candidates` dengan harness ash: path tidak ada → retry; path ada tetapi bukan block device → gagal; `blkid -U` menghasilkan device dengan UUID cocok dan identitas sama → diterima, termasuk lewat symlink alias; UUID cocok tetapi identitas berbeda → gagal; UUID tidak cocok → gagal. Lingkungan audit tidak memiliki block device yang dapat diakses (`/dev/block` ditolak, `/proc/partitions` kosong), sehingga kasus "path block device langsung" dinilai secara konseptual: `[ -b ]` lalu `stat -L` mengikuti aturan yang sama seperti pada device stand-in.
 
 ### Pemilihan device fallback
 
@@ -162,7 +181,7 @@ Uji parser ash terhadap tujuh kasus cmdline menunjukkan: default, `LABEL=UTROOT`
 /dev/mmcblk1p2
 ```
 
-Keduanya hanya diprobes pada mode label/default, tetap wajib lolos `LABEL=UTROOT` dan `TYPE=ext4`. Tidak ada `mmcblk*p1` dalam daftar root. Untuk `root=UUID=...` atau `root=/dev/...` eksplisit, fallback tidak dipakai.
+Keduanya hanya diprobes pada mode label/default, tetap wajib lolos identitas unik, `LABEL=UTROOT`, dan `TYPE=ext4`. Tidak ada `mmcblk*p1` dalam daftar root. Dedup identitas mencegah fallback yang merupakan alias device yang sama diuji dua kali. Untuk `root=UUID=...` atau `root=/dev/...` eksplisit, fallback tidak dipakai.
 
 ---
 
@@ -253,6 +272,19 @@ Dari CPIO canonical initramfs:
 - Applet yang dibutuhkan dan terbukti ada di biner: `ls`, `find`, `mount`, `umount`, `switch_root`, `sh`, `sleep`, `cat`, `mkdir`.
 - Symlink yang sudah ada: `bin/cat`, `bin/echo`, `bin/losetup`, `bin/mkdir`, `bin/mount`, `bin/sh`, `bin/sleep`, `bin/switch_root`, `bin/umount`.
 - **Koreksi wajib:** `bin/ls` dan `bin/find` belum punya symlink; harus ditambahkan saat implementasi nanti.
+
+Audit applet 4B.4 (`busybox --list` pada biner CPIO):
+
+| Applet | Status | Catatan |
+|---|---|---|
+| `stat` | ADA | Mendukung `-L` dan `-c '%t:%T'`; major/minor hex |
+| `readlink` | ADA | `readlink -f` tersedia; tidak dijadikan penentu utama |
+| `ls` | ADA | Symlink belum ada; harus ditambahkan |
+| `blkid` | TIDAK ADA sebagai applet BusyBox | Yang ada adalah biner util-linux `sbin/blkid` |
+| `test` / `[` | ADA | Juga builtin ash |
+| `mount` | ADA | Symlink `bin/mount` sudah ada; mendukung `remount` |
+| `ash` / `sh` | ADA | `sh` adalah symlink; `ash` dapat dieksekusi langsung |
+
 - `sbin/blkid`: ELF64 AArch64 dinamis, `PT_INTERP /lib/ld-linux-aarch64.so.1`.
 - `NEEDED`: `libblkid.so.1`, `libc.so.6`, `ld-linux-aarch64.so.1`.
 - Path library di CPIO:
@@ -262,8 +294,9 @@ Dari CPIO canonical initramfs:
   - `lib/aarch64-linux-gnu/libblkid.so.1.1.0`
 - `blkid` mendukung `-c`, `-L`, `-U`, `-s`, `-o`. **VERIFIED** dari strings biner dan manual.
 - Help string biner menyatakan `-c /dev/null means no cache`; manual `blkid(8)` menyatakan `/dev/null` memberi cache bersih. **VERIFIED**
-- BusyBox `sh` dari CPIO dapat dieksekusi pada lingkungan audit (`aarch64`, static ELF) dan menerima skrip final dengan `sh -n`. Skrip tidak memakai `local`, `function`, `[[ ]]`, atau ekspansi bash lain; hanya konstruksi ash/POSIX. **VERIFIED**
+- BusyBox `ash` dan `sh` dari CPIO dapat dieksekusi pada lingkungan audit (`aarch64`, static ELF) dan menerima skrip final dengan `sh -n`. Skrip tidak memakai `local`, `function`, `[[ ]]`, atau ekspansi bash lain. **VERIFIED**
 - Parser `case`/parameter expansion pada output `blkid` diuji dengan baris contoh ext4 dan vfat; keduanya terdeteksi sebagai `LABEL=UTROOT`. **VERIFIED**
+- Tidak ada entri `/dev/disk/by-label` atau `/dev/disk/by-uuid` di CPIO; devtmpfs tidak membuat symlink tersebut. Alias hanya mungkin bila dibuat oleh userspace lain dan harus diverifikasi lewat `stat -L`. **VERIFIED**
 - Tidak ada RPATH/RUNPATH; resolver mengandalkan path multiarch bawaan loader. Path di atas harus dipertahankan persis.
 
 Tidak boleh dipakai: `losetup`, loop device, `CONFIG_BLK_DEV_LOOP`, exFAT, `ubuntu.img`.
@@ -342,18 +375,25 @@ scripts/build-all.sh  jalur boot.img + ubuntu.img
 - Pemeriksaan PE/COFF `vmlinuz.efi`: PE32+ ARM64 EFI application, payload gzip = `Image` + padding nol.
 - Verifikasi hash `.config`, `Image`, `vmlinuz.efi`, DTB, dan 1323/1323 `SHA256SUMS`.
 - Lembar kerja BusyBox: versi 1.36.1, applet, symlink, static ELF.
-- Sumber BusyBox 1.36.1 `switch_root.c` dan `mount.c`.
+- Audit applet 4B.4: `stat`, `readlink`, `ls`, `test`, `mount`, `ash`/`sh` ada; `blkid` bukan applet BusyBox melainkan biner util-linux.
+- Sumber BusyBox 1.36.1 `switch_root.c`, `mount.c`, `stat.c`, dan `readlink.c`.
+- `stat -L -c '%t:%T'` terbukti pada biner CPIO: `-L` mengikuti symlink, `%t`/`%T` = major/minor hex.
+- Uji host alias identitas: `/dev/stdout` dan `/proc/self/fd/1` → `0:0`; `/dev/null` → `1:3`; `/dev/zero` → `1:5` (device stand-in; mekanisme identik untuk block device).
+- Uji harness ash: dua alias device fisik sama → 1 label unik; alias + device berbeda → duplikat; tanpa label → retry.
+- Uji harness `build_candidates`: path tidak ada → retry; bukan block device → gagal; UUID cocok + identitas sama → diterima (termasuk symlink alias); UUID cocok + identitas beda → gagal; UUID beda → gagal.
+- Keterbatasan host: tidak ada block device yang dapat dibaca (`/dev/block` ditolak, `/proc/partitions` kosong); stand-in memakai character device, mekanisme `stat -L` identik.
 - `readelf -d` pada `sbin/blkid` dan resolver library di CPIO.
 - Perilaku `blkid` untuk multiple match dari manual dan string biner (`-c /dev/null means no cache`).
 - Uji parser BusyBox 1.36.1 ash terhadap contoh output `blkid`: ext4 dan vfat sama-sama terhitung bila `LABEL=UTROOT`.
-- Uji parser `root=` dengan BusyBox ash untuk 9 kasus cmdline (default, `LABEL=UTROOT`, `UUID=`, `/dev/`, label lain, unknown, kosong, UUID kosong, `/dev/` tidak lengkap).
+- Uji parser `root=` dengan BusyBox ash untuk 10 kasus cmdline, termasuk `root=/dev/disk/by-label/UTROOT` dan token `root=` ganda (nilai terakhir menang).
 - `sh -n` pada rancangan `/init` final memakai `sh` host dan BusyBox ash asli dari CPIO.
-- Konfigurasi kernel untuk virtio-blk, PL011, ext4, devtmpfs, gzip.
-- Status git repository: clean pada commit audit sebelumnya `b94eb21`, branch `main`, remote `fianajzah-ui/ut-sweet-device`.
+- Konfigurasi kernel untuk virtio-blk, PL011, ext4, devtmpfs, sysfs, gzip.
+- Status git repository: clean pada commit audit sebelumnya `cd056fe`, branch `main`, remote `fianajzah-ui/ut-sweet-device`.
 
 ### Belum dilakukan — **NOT TESTED / BLOCKED**
 
 - `sh -n` pada `/init` hasil implementasi nanti.
+- Uji identitas major/minor pada block device sweet yang sebenarnya (lingkungan audit hanya dapat memakai device stand-in karena `/dev/block` tidak dapat diakses).
 - `gzip -t`, `cpio -it`, hash CPIO final.
 - QEMU uji logika initramfs.
 - QEMU/U-Boot uji jalur EFI.
@@ -409,6 +449,8 @@ Status saat ini:
 
 - Audit TAHAP 4B.2 selesai. **VERIFIED**
 - Audit TAHAP 4B.3 selesai: duplikasi label, cache `blkid`, dan semantik `root=` difinalisasi. **VERIFIED**
+- Audit TAHAP 4B.4 selesai: identitas block device dipilih berdasarkan `stat -L` major/minor; alias path dianalisis. **VERIFIED**
+- Identitas pada block device sweet nyata belum diuji; hanya mekanisme `stat -L` yang terverifikasi pada device stand-in. **NOT TESTED**
 - Dokumen ini diperbarui sebagai satu-satunya perubahan. **VERIFIED**
 - Kernel v7.2 branch/commit tervalidasi: `fd78d17954a86ea6ceb0c535e618ea129e09f8dd`, run `46276478812`. **VERIFIED**
 - Rootfs final belum tersedia; integrasi 893 modul dan firmware belum selesai. **BLOCKED**
@@ -457,7 +499,9 @@ NEWROOT_DEV=0
 NEWROOT_PROC=0
 NEWROOT_SYS=0
 UNIQUE_LABEL_DEV=""
+UNIQUE_LABEL_ID=""
 CANDIDATES=""
+CANDIDATE_IDS=""
 ROOT_DEV=""
 
 log() {
@@ -466,6 +510,21 @@ log() {
 
 probe_blkid() {
     blkid -c /dev/null "$@" 2>/dev/null
+}
+
+# Identitas fisik block device: major:minor dari stat -L (hex).
+# -L penting agar symlink /dev/disk/by-* diikuti ke device node tujuan.
+device_id() {
+    di_dev=$1
+    di_id=$(stat -L -c '%t:%T' "$di_dev" 2>/dev/null) || return 1
+    [ -n "$di_id" ] || return 1
+    printf '%s\n' "$di_id"
+}
+
+same_device() {
+    sd_a=$(device_id "$1") || return 1
+    sd_b=$(device_id "$2") || return 1
+    [ "$sd_a" = "$sd_b" ]
 }
 
 mounted_at() {
@@ -556,21 +615,26 @@ list_label_devices() {
     }
 }
 
+# Hitung filesystem unik berdasarkan major/minor, bukan string path.
 # return: 0 = tepat satu, 1 = tidak ada, 2 = duplikat
 unique_label_device() {
-    ul_found=""
+    ul_ids=""
     ul_count=0
     UNIQUE_LABEL_DEV=""
+    UNIQUE_LABEL_ID=""
     for ul_dev in $(list_label_devices); do
-        case " $ul_found " in
-            *" $ul_dev "*) continue ;;
+        ul_id=$(device_id "$ul_dev") || continue
+        [ -n "$ul_id" ] || continue
+        case " $ul_ids " in
+            *" $ul_id "*) continue ;;
         esac
-        ul_found="$ul_found $ul_dev"
+        ul_ids="$ul_ids $ul_id"
         ul_count=$((ul_count + 1))
         UNIQUE_LABEL_DEV=$ul_dev
+        UNIQUE_LABEL_ID=$ul_id
     done
     if [ "$ul_count" -gt 1 ]; then
-        log "LABEL=$LABEL_WANTED ditemukan pada $ul_count device: $ul_found"
+        log "LABEL=$LABEL_WANTED ditemukan pada $ul_count device fisik berbeda: $ul_ids"
         probe_blkid || true
         return 2
     fi
@@ -578,6 +642,7 @@ unique_label_device() {
         log "LABEL=$LABEL_WANTED belum ditemukan"
         return 1
     fi
+    log "LABEL=$LABEL_WANTED unik: $UNIQUE_LABEL_DEV id=$UNIQUE_LABEL_ID"
     return 0
 }
 
@@ -587,6 +652,14 @@ verify_candidate() {
         log "$vc_dev bukan block device yang tersedia"
         return 1
     }
+    vc_id=$(device_id "$vc_dev") || {
+        log "identitas $vc_dev tidak terbaca"
+        return 1
+    }
+    if [ "$vc_id" != "$UNIQUE_LABEL_ID" ]; then
+        log "$vc_dev ditolak: id=$vc_id, LABEL=$LABEL_WANTED ada di id=$UNIQUE_LABEL_ID"
+        return 1
+    fi
     vc_type=$(blkid_value "$vc_dev" TYPE 2>/dev/null || true)
     if [ "$vc_type" != "$FSTYPE_WANTED" ]; then
         log "$vc_dev ditolak: TYPE=${vc_type:-unknown}, diharapkan $FSTYPE_WANTED"
@@ -610,19 +683,28 @@ verify_candidate() {
 add_candidate() {
     ac_dev=$1
     [ -n "$ac_dev" ] || return 0
-    case " $CANDIDATES " in
-        *" $ac_dev "*) return 0 ;;
-    esac
+    ac_id=$(device_id "$ac_dev" 2>/dev/null) || ac_id=""
+    if [ -n "$ac_id" ]; then
+        case " $CANDIDATE_IDS " in
+            *" $ac_id "*) return 0 ;;
+        esac
+        CANDIDATE_IDS="$CANDIDATE_IDS $ac_id"
+    else
+        case " $CANDIDATES " in
+            *" $ac_dev "*) return 0 ;;
+        esac
+    fi
     CANDIDATES="$CANDIDATES $ac_dev"
 }
 
 # return: 0 = kandidat siap, 1 = belum tersedia (retry)
 build_candidates() {
     CANDIDATES=""
+    CANDIDATE_IDS=""
     case "$ROOT_KIND" in
         label)
             add_candidate "$UNIQUE_LABEL_DEV"
-            # Fallback hanya untuk mode label/default.
+            # Fallback hanya untuk mode label/default; dedupe by identity.
             add_candidate /dev/mmcblk0p2
             add_candidate /dev/mmcblk1p2
             ;;
@@ -636,18 +718,19 @@ build_candidates() {
             if [ "$bc_uuid" != "$ROOT_VALUE" ]; then
                 fail "UUID=$ROOT_VALUE tidak cocok pada $bc_resolved"
             fi
-            if [ "$bc_resolved" != "$UNIQUE_LABEL_DEV" ]; then
-                fail "root=UUID=$ROOT_VALUE menunjuk $bc_resolved, tetapi LABEL=$LABEL_WANTED unik ada di $UNIQUE_LABEL_DEV"
+            if ! same_device "$bc_resolved" "$UNIQUE_LABEL_DEV"; then
+                fail "root=UUID=$ROOT_VALUE menunjuk device berbeda dari LABEL=$LABEL_WANTED"
             fi
             add_candidate "$bc_resolved"
             ;;
         dev)
-            [ -b "$ROOT_VALUE" ] || {
-                log "root=$ROOT_VALUE belum tersedia sebagai block device"
+            if [ ! -e "$ROOT_VALUE" ]; then
+                log "root=$ROOT_VALUE belum tersedia"
                 return 1
-            }
-            if [ "$ROOT_VALUE" != "$UNIQUE_LABEL_DEV" ]; then
-                fail "root=$ROOT_VALUE bukan device LABEL=$LABEL_WANTED unik ($UNIQUE_LABEL_DEV)"
+            fi
+            [ -b "$ROOT_VALUE" ] || fail "root=$ROOT_VALUE bukan block device"
+            if ! same_device "$ROOT_VALUE" "$UNIQUE_LABEL_DEV"; then
+                fail "root=$ROOT_VALUE menunjuk device berbeda dari LABEL=$LABEL_WANTED"
             fi
             add_candidate "$ROOT_VALUE"
             ;;
@@ -712,7 +795,7 @@ try_root() {
         cleanup_newroot
         return 1
     fi
-    log "root terverifikasi: $tr_dev LABEL=$LABEL_WANTED TYPE=$FSTYPE_WANTED"
+    log "root terverifikasi: $tr_dev LABEL=$LABEL_WANTED TYPE=$FSTYPE_WANTED id=$UNIQUE_LABEL_ID"
     ROOT_DEV=$tr_dev
     return 0
 }
@@ -730,7 +813,7 @@ while [ "$attempt" -le "$MAX_RETRY" ]; do
     unique_label_device
     ul_rc=$?
     if [ "$ul_rc" -eq 2 ]; then
-        fail "duplikat LABEL=$LABEL_WANTED; pencarian root dihentikan"
+        fail "duplikat LABEL=$LABEL_WANTED pada device fisik berbeda; pencarian dihentikan"
     fi
     if [ "$ul_rc" -ne 0 ]; then
         log "root belum ada, retry $attempt/$MAX_RETRY"
@@ -826,7 +909,8 @@ Batas parsing:
 
 - `for token in $(cat /proc/cmdline)` memakai pemisahan IFS; nilai mengandung spasi/kutip tidak didukung.
 - Token duplikat: nilai terakhir yang menang.
-- `root=` hanya menerima `LABEL=UTROOT`, `UUID=...`, atau `/dev/...`; semuanya tetap tunduk pada verifikasi `LABEL=UTROOT` + `TYPE=ext4`. `LABEL=` lain, nilai kosong, dan spesifikasi tidak dikenal ditolak.
+- `root=` hanya menerima `LABEL=UTROOT`, `UUID=...`, atau `/dev/...`; semuanya tetap tunduk pada verifikasi identitas `stat -L`, `LABEL=UTROOT`, dan `TYPE=ext4`. `LABEL=` lain, nilai kosong, dan spesifikasi tidak dikenal ditolak.
+- Alias path seperti `/dev/disk/by-label/UTROOT` diterima bila `stat -L` menghasilkan major/minor yang sama dengan device unik `LABEL=UTROOT`.
 - Fallback p2 hanya aktif bila `root=` absen atau `LABEL=UTROOT`; `UUID=`/`/dev/` eksplisit tidak memakai fallback.
 - `ro` tidak diparse sebagai variabel; kebijakan read-only sudah diimplementasikan di skrip.
 - `rootwait` tidak diparse; mekanisme utama adalah retry 30×1 detik di `/init`.
@@ -840,8 +924,9 @@ UEFI → vmlinuz.efi (ESP p1) + initramfs + DTB
 → zboot dekompresi → kernel 7.1.0-sm7150+
 → rootfs initramfs (tmpfs), devtmpfs
 → /init PID 1
-→ probe blkid -c /dev/null, hitung semua LABEL=UTROOT, toleransi nol duplikat
-→ mount ro LABEL=UTROOT TYPE=ext4 di /newroot
+→ probe blkid -c /dev/null, hitung semua LABEL=UTROOT, dedup major/minor via stat -L
+→ toleransi nol duplikat identitas fisik; alias path dihitung sekali
+→ mount ro device unik LABEL=UTROOT TYPE=ext4 di /newroot
 → verifikasi /sbin/init
 → mount /newroot/dev /proc /sys
 → remount rw
