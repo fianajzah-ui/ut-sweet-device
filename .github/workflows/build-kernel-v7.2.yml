@@ -220,6 +220,10 @@ jobs:
           echo "IMAGE_SHA256=$img_sha" >> "$GITHUB_ENV"
           echo "IMAGE_GZ_SHA256=$gz_sha" >> "$GITHUB_ENV"
           echo "IMAGE_GZ_ROUNDTRIP=PASS" >> "$GITHUB_ENV"
+          efi_sha=$(sha256sum "$efi" | awk '{print $1}')
+          dtb_sha=$(sha256sum "$dtb" | awk '{print $1}')
+          echo "EFI_SHA256=$efi_sha" >> "$GITHUB_ENV"
+          echo "DTB_SHA256=$dtb_sha" >> "$GITHUB_ENV"
 
           echo "MODULE_CHECK=RUNNING"
           modroot="$ARTIFACT_DIR/modules/lib/modules/$kver"
@@ -379,6 +383,8 @@ jobs:
               "image_sha256": os.environ.get("IMAGE_SHA256", "NOT_RUN"),
               "image_gzip_sha256": os.environ.get("IMAGE_GZ_SHA256", "NOT_RUN"),
               "image_gzip_roundtrip": os.environ.get("IMAGE_GZ_ROUNDTRIP", "NOT_RUN"),
+              "vmlinuz_efi_sha256": os.environ.get("EFI_SHA256", "NOT_RUN"),
+              "sm7150_xiaomi_sweet_dtb_sha256": os.environ.get("DTB_SHA256", "NOT_RUN"),
               "modules_sha256": os.environ.get("MODULES_SHA256", "NOT_RUN"),
               "build_status": "success",
               "efi_checks": {
@@ -462,6 +468,8 @@ jobs:
             echo "| Image SHA-256 | ${IMAGE_SHA256:-NOT_RUN} |"
             echo "| Image.gz SHA-256 | ${IMAGE_GZ_SHA256:-NOT_RUN} |"
             echo "| Image.gz roundtrip | ${IMAGE_GZ_ROUNDTRIP:-NOT_RUN} |"
+            echo "| vmlinuz.efi SHA-256 | ${EFI_SHA256:-NOT_RUN} |"
+            echo "| sweet DTB SHA-256 | ${DTB_SHA256:-NOT_RUN} |"
             echo "| SHA256SUMS verify | ${SHA256SUMS_VERIFY:-NOT_RUN} |"
             echo "| Image size | ${IMAGE_SIZE:-n/a} bytes |"
             echo "| vmlinuz.efi size | ${EFI_SIZE:-n/a} bytes |"
