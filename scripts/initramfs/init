@@ -1,6 +1,6 @@
 #!/bin/sh
 # Initramfs direct-ext4 untuk UT 24.04.5 sweet / kernel 7.1.0-sm7150+.
-# Implementasi TAHAP 4B.5 sesuai docs/boot/INITRAMFS_DIRECT_EXT4_DESIGN.md.
+# Implementasi TAHAP 4B.7 sesuai docs/boot/INITRAMFS_DIRECT_EXT4_DESIGN.md.
 # Root: LABEL=UTROOT pada partisi ext4. Tanpa ubuntu.img, loop, exFAT, fsck.
 
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
@@ -11,7 +11,20 @@ MAX_RETRY=30
 NEWROOT=/newroot
 
 # CPIO memuat /bin/busybox, tetapi tidak punya symlink bin/stat maupun bin/ls.
-# Karena itu applet stat dan ls dipanggil langsung dari /bin/busybox.
+# Semua applet dipanggil lewat variabel agar dapat diverifikasi saat preflight.
+BB_BIN=/bin/busybox
+SH_BIN=/bin/sh
+SH_MODE=direct
+BLKID_BIN=""
+BLKID_PATHS="/sbin/blkid /usr/sbin/blkid"
+MOUNTINFO=/proc/self/mountinfo
+MOUNTS=/proc/mounts
+
+# Karakter escape mountinfo (field mount point).
+TAB_CHAR=$(printf '\011')
+BS_CHAR=$(printf '\134')
+NL_CHAR='
+'
 
 ROOT_SPEC=""
 ROOT_KIND=""
@@ -26,22 +39,90 @@ UNIQUE_LABEL_ID=""
 CANDIDATES=""
 CANDIDATE_IDS=""
 ROOT_DEV=""
+BLKID_RC=0
 
 log() {
     echo "UT-INITRAMFS: $*"
 }
 
+# Jalankan blkid dengan cache kosong. Status:
+#   0 = ada hasil, 2 = tidak ada device/tag yang cocok, 4 = error operasional,
+#   lainnya = error eksekusi/library.
+# stderr sengaja tidak dibungkam supaya kegagalan nyata terlihat di console.
 probe_blkid() {
-    blkid -c /dev/null "$@" 2>/dev/null
+    BLKID_RC=0
+    if [ -n "$BLKID_BIN" ]; then
+        "$BLKID_BIN" -c /dev/null "$@"
+    else
+        blkid -c /dev/null "$@"
+    fi
+    BLKID_RC=$?
+    return "$BLKID_RC"
 }
 
-# Identitas fisik block device: major:minor dari stat -L (hex).
+bb_has_applet() {
+    bh_wanted=$1
+    "$BB_BIN" --list 2>/dev/null | {
+        while IFS= read -r bh_line; do
+            [ "$bh_line" = "$bh_wanted" ] && exit 0
+        done
+        exit 1
+    }
+}
+
+preflight() {
+    [ -x "$BB_BIN" ] || fail "executable wajib tidak tersedia: $BB_BIN"
+
+    if [ -x /bin/sh ]; then
+        SH_BIN=/bin/sh
+        SH_MODE=direct
+    else
+        # Shebang /bin/sh normalnya sudah menggagalkan kasus ini lebih awal.
+        # Tetap disiapkan agar recovery memakai BusyBox sh bila memungkinkan.
+        SH_BIN=$BB_BIN
+        SH_MODE=busybox
+        log "WARNING: /bin/sh tidak tersedia; recovery memakai BusyBox sh"
+    fi
+
+    for pf_applet in sh stat ls mount umount mkdir sleep cat switch_root tr; do
+        bb_has_applet "$pf_applet" || fail "applet BusyBox wajib tidak tersedia: $pf_applet"
+    done
+
+    BLKID_BIN=""
+    for pf_candidate in $BLKID_PATHS; do
+        if [ -x "$pf_candidate" ]; then
+            BLKID_BIN=$pf_candidate
+            break
+        fi
+    done
+    [ -n "$BLKID_BIN" ] || fail "blkid tidak ditemukan di /sbin maupun /usr/sbin"
+
+    # Probe awal membedakan "tidak ada device" (rc 2) dari error (rc 4/lainnya).
+    "$BLKID_BIN" -c /dev/null >/dev/null 2>&1
+    pf_rc=$?
+    case "$pf_rc" in
+        0|2) ;;
+        *) fail "blkid preflight gagal dengan rc=$pf_rc" ;;
+    esac
+
+    log "preflight executable dan applet OK"
+}
+
+# Identitas fisik block device: major:minor dari stat -L (hex), tervalidasi.
 # -L mengikuti symlink /dev/disk/by-* ke device node tujuan.
-# Memakai /bin/busybox langsung karena symlink bin/stat tidak dijamin ada.
 device_id() {
     di_dev=$1
-    di_id=$(/bin/busybox stat -L -c '%t:%T' "$di_dev" 2>/dev/null) || return 1
-    [ -n "$di_id" ] || return 1
+    di_id=$("$BB_BIN" stat -L -c '%t:%T' "$di_dev" 2>/dev/null) || return 1
+    case "$di_id" in
+        *:*) di_major=${di_id%%:*}; di_minor=${di_id#*:} ;;
+        *) return 1 ;;
+    esac
+    case "$di_major" in
+        ''|*[!0-9a-fA-F]*) return 1 ;;
+    esac
+    case "$di_minor" in
+        ''|*[!0-9a-fA-F]*) return 1 ;;
+    esac
     printf '%s\n' "$di_id"
 }
 
@@ -58,33 +139,124 @@ mounted_at() {
     mnt_c=
     while read -r mnt_a mnt_b mnt_c; do
         [ "$mnt_b" = "$mnt_target" ] && return 0
-    done < /proc/mounts 2>/dev/null
+    done < "$MOUNTS" 2>/dev/null
+    return 1
+}
+
+# Decode escape mountinfo: \040, \011, \012, \134.
+mountinfo_unescape() {
+    mu_in=$1
+    mu_out=
+    while [ -n "$mu_in" ]; do
+        case "$mu_in" in
+            \\040*) mu_out="$mu_out "; mu_in=${mu_in#????} ;;
+            \\011*) mu_out="$mu_out$TAB_CHAR"; mu_in=${mu_in#????} ;;
+            \\012*) mu_out="$mu_out$NL_CHAR"; mu_in=${mu_in#????} ;;
+            \\134*) mu_out="$mu_out$BS_CHAR"; mu_in=${mu_in#????} ;;
+            *) mu_out="$mu_out${mu_in%"${mu_in#?}"}"; mu_in=${mu_in#?} ;;
+        esac
+    done
+    printf '%s\n' "$mu_out"
+}
+
+hex_to_dec() {
+    hd_in=$1
+    case "$hd_in" in ''|*[!0-9a-fA-F]*) return 1 ;; esac
+    hd_out=0
+    while [ -n "$hd_in" ]; do
+        hd_c=${hd_in%"${hd_in#?}"}
+        case "$hd_c" in
+            0) hd_v=0 ;; 1) hd_v=1 ;; 2) hd_v=2 ;; 3) hd_v=3 ;;
+            4) hd_v=4 ;; 5) hd_v=5 ;; 6) hd_v=6 ;; 7) hd_v=7 ;;
+            8) hd_v=8 ;; 9) hd_v=9 ;;
+            a|A) hd_v=10 ;; b|B) hd_v=11 ;; c|C) hd_v=12 ;;
+            d|D) hd_v=13 ;; e|E) hd_v=14 ;; f|F) hd_v=15 ;;
+        esac
+        hd_out=$((hd_out * 16 + hd_v))
+        hd_in=${hd_in#?}
+    done
+    printf '%s\n' "$hd_out"
+}
+
+dec_normalize() {
+    dn_in=$1
+    case "$dn_in" in ''|*[!0-9]*) return 1 ;; esac
+    dn_out=$dn_in
+    while [ "${dn_out#0}" != "$dn_out" ] && [ ${#dn_out} -gt 1 ]; do
+        dn_out=${dn_out#0}
+    done
+    printf '%s\n' "$dn_out"
+}
+
+# stat memakai hex, mountinfo memakai decimal. Keduanya dinormalisasi ke desimal.
+normalize_hex_id() {
+    nh_id=$1
+    case "$nh_id" in
+        *:*) nh_major=${nh_id%%:*}; nh_minor=${nh_id#*:} ;;
+        *) return 1 ;;
+    esac
+    nh_major=$(hex_to_dec "$nh_major") || return 1
+    nh_minor=$(hex_to_dec "$nh_minor") || return 1
+    printf '%s:%s\n' "$nh_major" "$nh_minor"
+}
+
+normalize_dec_id() {
+    nd_id=$1
+    case "$nd_id" in
+        *:*) nd_major=${nd_id%%:*}; nd_minor=${nd_id#*:} ;;
+        *) return 1 ;;
+    esac
+    nd_major=$(dec_normalize "$nd_major") || return 1
+    nd_minor=$(dec_normalize "$nd_minor") || return 1
+    printf '%s:%s\n' "$nd_major" "$nd_minor"
+}
+
+# Buktikan dari kernel bahwa mountpoint berasal dari dev_t yang diharapkan.
+# Path sumber tidak dibandingkan sebagai string; alias major/minor sama diterima.
+mount_source_matches() {
+    ms_target=$1
+    ms_expected_hex=$2
+    ms_expect=$(normalize_hex_id "$ms_expected_hex") || return 1
+    while read -r ms_id ms_parent ms_dev ms_root ms_mp ms_opts ms_rest; do
+        [ -n "$ms_dev" ] || continue
+        ms_decoded=$(mountinfo_unescape "$ms_mp") || continue
+        [ "$ms_decoded" = "$ms_target" ] || continue
+        ms_actual=$(normalize_dec_id "$ms_dev") || continue
+        [ "$ms_actual" = "$ms_expect" ] && return 0
+    done < "$MOUNTINFO" 2>/dev/null
     return 1
 }
 
 console_openable() {
     con_dev=$1
     [ -c "$con_dev" ] || return 1
-    /bin/sh -c 'exec 3<>"$1"' /bin/sh "$con_dev" 2>/dev/null
+    "$BB_BIN" sh -c 'exec 3<>"$1"' /bin/sh "$con_dev" 2>/dev/null
 }
 
 show_diagnostics() {
-    log "cmdline = $(cat /proc/cmdline 2>/dev/null)"
-    log "blkid:"
+    log "cmdline = $("$BB_BIN" cat /proc/cmdline 2>/dev/null)"
+    log "blkid (sebelum diagnostik, rc=$BLKID_RC):"
     probe_blkid || true
+    log "blkid rc setelah diagnostik = $BLKID_RC"
     log "/proc/partitions:"
-    cat /proc/partitions 2>/dev/null || true
+    "$BB_BIN" cat /proc/partitions 2>/dev/null || true
     log "candidate devices:"
-    /bin/busybox ls -l /dev/mmcblk* /dev/mmcblk*p2 /dev/mmcblk*p1 2>/dev/null || true
+    "$BB_BIN" ls -l /dev/mmcblk* /dev/mmcblk*p2 /dev/mmcblk*p1 2>/dev/null || true
 }
 
 recovery_shell() {
     if console_openable /dev/console; then
         log "recovery: /dev/console tersedia; shell interaktif"
-        exec /bin/sh < /dev/console > /dev/console 2>&1
+        if [ "$SH_MODE" = busybox ]; then
+            exec "$SH_BIN" sh < /dev/console > /dev/console 2>&1
+        fi
+        exec "$SH_BIN" < /dev/console > /dev/console 2>&1
     fi
     log "WARNING: /dev/console tidak dapat dibuka; memakai stdio bawaan kernel"
-    exec /bin/sh
+    if [ "$SH_MODE" = busybox ]; then
+        exec "$SH_BIN" sh
+    fi
+    exec "$SH_BIN"
 }
 
 fail() {
@@ -96,26 +268,47 @@ fail() {
 
 cleanup_newroot() {
     cd / 2>/dev/null || true
-    [ "$NEWROOT_SYS" -eq 1 ] && umount "$NEWROOT/sys" 2>/dev/null || true
-    [ "$NEWROOT_PROC" -eq 1 ] && umount "$NEWROOT/proc" 2>/dev/null || true
-    [ "$NEWROOT_DEV" -eq 1 ] && umount "$NEWROOT/dev" 2>/dev/null || true
-    [ "$NEWROOT_MOUNTED" -eq 1 ] && umount "$NEWROOT" 2>/dev/null || true
+    [ "$NEWROOT_SYS" -eq 1 ] && "$BB_BIN" umount "$NEWROOT/sys" 2>/dev/null || true
+    [ "$NEWROOT_PROC" -eq 1 ] && "$BB_BIN" umount "$NEWROOT/proc" 2>/dev/null || true
+    [ "$NEWROOT_DEV" -eq 1 ] && "$BB_BIN" umount "$NEWROOT/dev" 2>/dev/null || true
+    [ "$NEWROOT_MOUNTED" -eq 1 ] && "$BB_BIN" umount "$NEWROOT" 2>/dev/null || true
     NEWROOT_SYS=0
     NEWROOT_PROC=0
     NEWROOT_DEV=0
     NEWROOT_MOUNTED=0
 }
 
+# return: 0 = nilai ada, 1 = tidak ada/kosong, 4 = blkid error operasional
 blkid_value() {
     bv_dev=$1
     bv_key=$2
+    bv_value=$(probe_blkid -s "$bv_key" -o value "$bv_dev")
+    bv_rc=$?
+    case "$bv_rc" in
+        0)
+            [ -n "$bv_value" ] || return 1
+            printf '%s\n' "$bv_value"
+            return 0
+            ;;
+        2) ;;
+        *)
+            log "blkid -s $bv_key -o value $bv_dev gagal dengan rc=$bv_rc"
+            return 4
+            ;;
+    esac
+
+    # Fallback bila format -s/-o value tidak memberi nilai pada blkid lama.
     bv_pattern="$bv_key=\""
-    bv_value=$(probe_blkid -s "$bv_key" -o value "$bv_dev") && {
-        [ -n "$bv_value" ] || return 1
-        printf '%s\n' "$bv_value"
-        return 0
-    }
-    bv_line=$(probe_blkid "$bv_dev") || return 1
+    bv_line=$(probe_blkid "$bv_dev")
+    bv_rc=$?
+    case "$bv_rc" in
+        0) ;;
+        2) return 1 ;;
+        *)
+            log "blkid $bv_dev gagal dengan rc=$bv_rc"
+            return 4
+            ;;
+    esac
     case "$bv_line" in
         *"$bv_pattern"*)
             bv_rest=${bv_line#*"$bv_pattern"}
@@ -128,27 +321,64 @@ blkid_value() {
     return 1
 }
 
+# Cetak semua path yang dilaporkan blkid dengan LABEL=UTROOT.
+# return: 0 = ada, 1 = tidak ada, 4 = blkid error operasional
 list_label_devices() {
-    probe_blkid | {
+    ll_raw=$(probe_blkid)
+    ll_rc=$?
+    case "$ll_rc" in
+        0) ;;
+        2) return 1 ;;
+        *)
+            log "blkid probing gagal dengan rc=$ll_rc"
+            return 4
+            ;;
+    esac
+    [ -n "$ll_raw" ] || return 1
+    printf '%s\n' "$ll_raw" | {
         while IFS= read -r ll_line; do
+            [ -n "$ll_line" ] || continue
             ll_dev=${ll_line%%:*}
             case "$ll_line" in
-                *"LABEL=\"$LABEL_WANTED\""*) printf '%s\n' "$ll_dev" ;;
+                *"LABEL=\"$LABEL_WANTED\""*) [ -n "$ll_dev" ] && printf '%s\n' "$ll_dev" ;;
             esac
         done
     }
+    return 0
 }
 
 # Hitung filesystem unik berdasarkan major/minor, bukan string path.
-# return: 0 = tepat satu, 1 = tidak ada, 2 = duplikat
+# return: 0 = tepat satu, 1 = tidak ada, 2 = duplikat/ambiguitas, 4 = blkid error
 unique_label_device() {
     ul_ids=""
     ul_count=0
     UNIQUE_LABEL_DEV=""
     UNIQUE_LABEL_ID=""
-    for ul_dev in $(list_label_devices); do
-        ul_id=$(device_id "$ul_dev") || continue
-        [ -n "$ul_id" ] || continue
+
+    ul_list=$(list_label_devices)
+    ul_rc=$?
+    case "$ul_rc" in
+        0) ;;
+        1)
+            log "LABEL=$LABEL_WANTED belum ditemukan"
+            return 1
+            ;;
+        4)
+            log "LABEL=$LABEL_WANTED tidak dapat dicari karena blkid gagal"
+            return 4
+            ;;
+        *)
+            log "LABEL=$LABEL_WANTED tidak dapat dicari (rc=$ul_rc)"
+            return 4
+            ;;
+    esac
+
+    for ul_dev in $ul_list; do
+        # P2: jangan buang device berlabel yang identitasnya gagal dibaca.
+        ul_id=$(device_id "$ul_dev") || {
+            log "LABEL=$LABEL_WANTED pada $ul_dev gagal diverifikasi identitasnya"
+            return 2
+        }
         case " $ul_ids " in
             *" $ul_id "*) continue ;;
         esac
@@ -157,6 +387,7 @@ unique_label_device() {
         UNIQUE_LABEL_DEV=$ul_dev
         UNIQUE_LABEL_ID=$ul_id
     done
+
     if [ "$ul_count" -gt 1 ]; then
         log "LABEL=$LABEL_WANTED ditemukan pada $ul_count device fisik berbeda: $ul_ids"
         probe_blkid || true
@@ -170,6 +401,21 @@ unique_label_device() {
     return 0
 }
 
+# UUID canonical case-insensitive dinormalisasi ke huruf kecil.
+uuid_normalize() {
+    un_in=$1
+    un_out=$(printf '%s' "$un_in" | "$BB_BIN" tr 'ABCDEF' 'abcdef')
+    case "$un_out" in
+        *[!0-9a-f-]*) return 1 ;;
+    esac
+    case "$un_out" in
+        ????????-????-????-????-????????????) ;;
+        *) return 1 ;;
+    esac
+    printf '%s\n' "$un_out"
+}
+
+# return: 0 = lolos, 1 = kandidat ditolak, 4 = blkid error operasional
 verify_candidate() {
     vc_dev=$1
     [ -b "$vc_dev" ] || {
@@ -184,19 +430,41 @@ verify_candidate() {
         log "$vc_dev ditolak: id=$vc_id, LABEL=$LABEL_WANTED ada di id=$UNIQUE_LABEL_ID"
         return 1
     fi
-    vc_type=$(blkid_value "$vc_dev" TYPE 2>/dev/null || true)
+
+    vc_type=$(blkid_value "$vc_dev" TYPE)
+    vc_rc=$?
+    case "$vc_rc" in
+        0) ;;
+        1) log "$vc_dev ditolak: TYPE tidak terbaca, diharapkan $FSTYPE_WANTED"; return 1 ;;
+        *) return 4 ;;
+    esac
     if [ "$vc_type" != "$FSTYPE_WANTED" ]; then
         log "$vc_dev ditolak: TYPE=${vc_type:-unknown}, diharapkan $FSTYPE_WANTED"
         return 1
     fi
-    vc_label=$(blkid_value "$vc_dev" LABEL 2>/dev/null || true)
+
+    vc_label=$(blkid_value "$vc_dev" LABEL)
+    vc_rc=$?
+    case "$vc_rc" in
+        0) ;;
+        1) log "$vc_dev ditolak: LABEL tidak terbaca"; return 1 ;;
+        *) return 4 ;;
+    esac
     if [ "$vc_label" != "$LABEL_WANTED" ]; then
         log "$vc_dev ditolak: LABEL=${vc_label:-none}, diharapkan $LABEL_WANTED"
         return 1
     fi
+
     if [ "$ROOT_KIND" = uuid ]; then
-        vc_uuid=$(blkid_value "$vc_dev" UUID 2>/dev/null || true)
-        if [ "$vc_uuid" != "$ROOT_VALUE" ]; then
+        vc_uuid=$(blkid_value "$vc_dev" UUID)
+        vc_rc=$?
+        case "$vc_rc" in
+            0) ;;
+            1) log "$vc_dev ditolak: UUID tidak terbaca"; return 1 ;;
+            *) return 4 ;;
+        esac
+        vc_uuid_norm=$(uuid_normalize "$vc_uuid") || vc_uuid_norm=$vc_uuid
+        if [ "$vc_uuid_norm" != "$ROOT_VALUE" ]; then
             log "$vc_dev ditolak: UUID=${vc_uuid:-none}, diharapkan $ROOT_VALUE"
             return 1
         fi
@@ -233,13 +501,31 @@ build_candidates() {
             add_candidate /dev/mmcblk1p2
             ;;
         uuid)
-            bc_resolved=$(probe_blkid -U "$ROOT_VALUE") || bc_resolved=""
+            bc_resolved=$(probe_blkid -U "$ROOT_VALUE")
+            bc_rc=$?
+            case "$bc_rc" in
+                0) ;;
+                2)
+                    log "UUID=$ROOT_VALUE belum tersedia"
+                    return 1
+                    ;;
+                *)
+                    fail "blkid -U gagal dengan rc=$bc_rc untuk UUID=$ROOT_VALUE"
+                    ;;
+            esac
             [ -n "$bc_resolved" ] || {
                 log "UUID=$ROOT_VALUE belum tersedia"
                 return 1
             }
-            bc_uuid=$(blkid_value "$bc_resolved" UUID 2>/dev/null || true)
-            if [ "$bc_uuid" != "$ROOT_VALUE" ]; then
+            bc_uuid=$(blkid_value "$bc_resolved" UUID)
+            bc_bv_rc=$?
+            case "$bc_bv_rc" in
+                0) ;;
+                1) fail "UUID=$ROOT_VALUE tidak cocok pada $bc_resolved" ;;
+                *) fail "blkid UUID gagal pada $bc_resolved" ;;
+            esac
+            bc_uuid_norm=$(uuid_normalize "$bc_uuid") || bc_uuid_norm=$bc_uuid
+            if [ "$bc_uuid_norm" != "$ROOT_VALUE" ]; then
                 fail "UUID=$ROOT_VALUE tidak cocok pada $bc_resolved"
             fi
             if ! same_device "$bc_resolved" "$UNIQUE_LABEL_DEV"; then
@@ -268,7 +554,7 @@ build_candidates() {
 parse_cmdline() {
     pc_fs=ext4
     pc_root_seen=0
-    for pc_token in $(cat /proc/cmdline 2>/dev/null); do
+    for pc_token in $("$BB_BIN" cat /proc/cmdline 2>/dev/null); do
         case "$pc_token" in
             root=*)       ROOT_SPEC=${pc_token#root=}; pc_root_seen=1 ;;
             rootfstype=*) pc_fs=${pc_token#rootfstype=} ;;
@@ -289,8 +575,7 @@ parse_cmdline() {
             ROOT_VALUE=$pc_value
             ;;
         UUID=*)
-            pc_value=${ROOT_SPEC#UUID=}
-            [ -n "$pc_value" ] || fail "root=UUID kosong"
+            pc_value=$(uuid_normalize "${ROOT_SPEC#UUID=}") || fail "UUID tidak valid: $ROOT_SPEC"
             ROOT_KIND=uuid
             ROOT_VALUE=$pc_value
             ;;
@@ -308,28 +593,77 @@ parse_cmdline() {
 
 try_root() {
     tr_dev=$1
-    verify_candidate "$tr_dev" || return 1
-    if ! mount -o ro -t "$FSTYPE_WANTED" "$tr_dev" "$NEWROOT"; then
+
+    # P1: keunikan label harus dibuktikan ulang tepat sebelum verifikasi/mount.
+    unique_label_device
+    tr_ul_rc=$?
+    case "$tr_ul_rc" in
+        0) ;;
+        1)
+            log "LABEL=$LABEL_WANTED hilang sebelum mount: $tr_dev"
+            return 1
+            ;;
+        2)
+            fail "duplikat LABEL=$LABEL_WANTED muncul sebelum mount; handoff dibatalkan"
+            ;;
+        *)
+            fail "blkid gagal saat pemeriksaan ulang LABEL=$LABEL_WANTED (rc=$tr_ul_rc)"
+            ;;
+    esac
+
+    tr_id=$(device_id "$tr_dev") || {
+        log "identitas $tr_dev tidak terbaca sebelum mount"
+        return 1
+    }
+    if [ "$tr_id" != "$UNIQUE_LABEL_ID" ]; then
+        log "$tr_dev bukan lagi device LABEL=$LABEL_WANTED unik: id=$tr_id"
+        return 1
+    fi
+
+    verify_candidate "$tr_dev"
+    tr_vc_rc=$?
+    case "$tr_vc_rc" in
+        0) ;;
+        1) return 1 ;;
+        *) fail "blkid gagal saat verifikasi kandidat $tr_dev (rc=$tr_vc_rc)" ;;
+    esac
+
+    if ! "$BB_BIN" mount -o ro -t "$FSTYPE_WANTED" "$tr_dev" "$NEWROOT"; then
         log "mount ro gagal: $tr_dev"
         return 1
     fi
     NEWROOT_MOUNTED=1
+
+    # P3: mounted_at saja tidak cukup. Buktikan dev_t sumber dari kernel.
+    if ! mounted_at "$NEWROOT"; then
+        log "mountpoint $NEWROOT tidak terdaftar setelah mount"
+        cleanup_newroot
+        return 1
+    fi
+    if ! mount_source_matches "$NEWROOT" "$UNIQUE_LABEL_ID"; then
+        log "sumber mount $NEWROOT bukan device id=$UNIQUE_LABEL_ID"
+        cleanup_newroot
+        return 1
+    fi
+
     if [ ! -f "$NEWROOT/sbin/init" ] || [ ! -x "$NEWROOT/sbin/init" ]; then
         log "/sbin/init tidak ada atau tidak executable di $tr_dev"
         cleanup_newroot
         return 1
     fi
+
     log "root terverifikasi: $tr_dev LABEL=$LABEL_WANTED TYPE=$FSTYPE_WANTED id=$UNIQUE_LABEL_ID"
     ROOT_DEV=$tr_dev
     return 0
 }
 
 # --- early boot mounts ---
-mkdir -p /dev /proc /sys "$NEWROOT"
-mounted_at /dev  || mount -t devtmpfs devtmpfs /dev  || fail "mount devtmpfs /dev gagal"
-mounted_at /proc || mount -t proc proc /proc         || fail "mount proc /proc gagal"
-mounted_at /sys  || mount -t sysfs sysfs /sys        || fail "mount sysfs /sys gagal"
+"$BB_BIN" mkdir -p /dev /proc /sys "$NEWROOT"
+mounted_at /dev  || "$BB_BIN" mount -t devtmpfs devtmpfs /dev  || fail "mount devtmpfs /dev gagal"
+mounted_at /proc || "$BB_BIN" mount -t proc proc /proc         || fail "mount proc /proc gagal"
+mounted_at /sys  || "$BB_BIN" mount -t sysfs sysfs /sys        || fail "mount sysfs /sys gagal"
 
+preflight
 parse_cmdline
 
 attempt=1
@@ -339,14 +673,23 @@ while [ "$attempt" -le "$MAX_RETRY" ]; do
     if [ "$ul_rc" -eq 2 ]; then
         fail "duplikat LABEL=$LABEL_WANTED pada device fisik berbeda; pencarian dihentikan"
     fi
+    if [ "$ul_rc" -eq 4 ]; then
+        fail "blkid gagal saat mencari LABEL=$LABEL_WANTED"
+    fi
     if [ "$ul_rc" -ne 0 ]; then
         log "root belum ada, retry $attempt/$MAX_RETRY"
         attempt=$((attempt + 1))
-        sleep 1
+        "$BB_BIN" sleep 1
         continue
     fi
 
-    ur_type=$(blkid_value "$UNIQUE_LABEL_DEV" TYPE 2>/dev/null || true)
+    ur_type=$(blkid_value "$UNIQUE_LABEL_DEV" TYPE)
+    ur_rc=$?
+    case "$ur_rc" in
+        0) ;;
+        1) ur_type="" ;;
+        *) fail "blkid TYPE gagal pada $UNIQUE_LABEL_DEV (rc=$ur_rc)" ;;
+    esac
     if [ "$ur_type" != "$FSTYPE_WANTED" ]; then
         fail "LABEL=$LABEL_WANTED unik di $UNIQUE_LABEL_DEV tetapi TYPE=${ur_type:-unknown}, diharapkan $FSTYPE_WANTED"
     fi
@@ -354,17 +697,20 @@ while [ "$attempt" -le "$MAX_RETRY" ]; do
     if ! build_candidates; then
         log "kandidat root belum siap, retry $attempt/$MAX_RETRY"
         attempt=$((attempt + 1))
-        sleep 1
+        "$BB_BIN" sleep 1
         continue
     fi
 
     for tr_dev in $CANDIDATES; do
         if try_root "$tr_dev"; then
-            mkdir -p "$NEWROOT/dev" "$NEWROOT/proc" "$NEWROOT/sys" "$NEWROOT/run"
+            if ! "$BB_BIN" mkdir -p "$NEWROOT/dev" "$NEWROOT/proc" "$NEWROOT/sys" "$NEWROOT/run"; then
+                cleanup_newroot
+                fail "mkdir pseudo-fs /newroot gagal"
+            fi
 
             if mounted_at "$NEWROOT/dev"; then
                 NEWROOT_DEV=1
-            elif mount -t devtmpfs devtmpfs "$NEWROOT/dev"; then
+            elif "$BB_BIN" mount -t devtmpfs devtmpfs "$NEWROOT/dev"; then
                 NEWROOT_DEV=1
             else
                 cleanup_newroot
@@ -373,7 +719,7 @@ while [ "$attempt" -le "$MAX_RETRY" ]; do
 
             if mounted_at "$NEWROOT/proc"; then
                 NEWROOT_PROC=1
-            elif mount -t proc proc "$NEWROOT/proc"; then
+            elif "$BB_BIN" mount -t proc proc "$NEWROOT/proc"; then
                 NEWROOT_PROC=1
             else
                 cleanup_newroot
@@ -382,7 +728,7 @@ while [ "$attempt" -le "$MAX_RETRY" ]; do
 
             if mounted_at "$NEWROOT/sys"; then
                 NEWROOT_SYS=1
-            elif mount -t sysfs sysfs "$NEWROOT/sys"; then
+            elif "$BB_BIN" mount -t sysfs sysfs "$NEWROOT/sys"; then
                 NEWROOT_SYS=1
             else
                 cleanup_newroot
@@ -396,10 +742,16 @@ while [ "$attempt" -le "$MAX_RETRY" ]; do
                 fail "/newroot/dev/console tidak tersedia; switch_root -c /dev/console dibatalkan"
             fi
 
-            mount -o remount,rw "$NEWROOT" || {
+            "$BB_BIN" mount -o remount,rw "$NEWROOT" || {
                 cleanup_newroot
                 fail "remount rw /newroot gagal"
             }
+
+            # Pemeriksaan ulang terakhir sebelum chdir/exec.
+            if ! console_openable "$NEWROOT/dev/console"; then
+                cleanup_newroot
+                fail "/newroot/dev/console hilang sebelum handoff"
+            fi
 
             cd "$NEWROOT" || {
                 cleanup_newroot
@@ -409,13 +761,13 @@ while [ "$attempt" -le "$MAX_RETRY" ]; do
             # exec menggantikan PID 1. Tidak ada jalur recovery setelah
             # switch_root berhasil dieksekusi.
             log "handoff ke /sbin/init via switch_root -c /dev/console"
-            exec switch_root -c /dev/console "$NEWROOT" /sbin/init
+            exec "$BB_BIN" switch_root -c /dev/console "$NEWROOT" /sbin/init
         fi
     done
 
     log "root belum siap, retry $attempt/$MAX_RETRY"
     attempt=$((attempt + 1))
-    sleep 1
+    "$BB_BIN" sleep 1
 done
 
 fail "root LABEL=$LABEL_WANTED TYPE=$FSTYPE_WANTED tidak ditemukan dalam 30 detik"
