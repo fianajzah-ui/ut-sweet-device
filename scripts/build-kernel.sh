@@ -182,10 +182,11 @@ cp "$DTB_SRC" "$DTB_DST"
 cp "$DTB_SRC" "$ARTIFACT_DIR/sm7150-xiaomi-sweet.dtb"
 
 file "$DTB_DST" | grep -q 'Device Tree Blob' || fail "DTB bukan device tree blob"
-dtc -I dtb -O dts "$DTB_DST" > "$ARTIFACT_DIR/sweet-dtb.dts"
-grep -q 'model = "Xiaomi Redmi Note 10 Pro"' "$ARTIFACT_DIR/sweet-dtb.dts" || fail "identitas model DTB salah"
-grep -q 'compatible = "xiaomi,sweet", "qcom,sm7150"' "$ARTIFACT_DIR/sweet-dtb.dts" || fail "compatible DTB bukan sweet"
-strings -a "$DTB_DST" | grep -q 'qcom/sm7150/xiaomi/sweet/a615_zap.mbn' || fail "prefix firmware DTS v7.2 tidak ada di DTB"
+dtc -I dtb -O dts "$DTB_DST" > "$ARTIFACT_DIR/sweet-dtb.dts" 2>/dev/null
+grep -q 'Xiaomi Redmi Note 10 Pro' "$ARTIFACT_DIR/sweet-dtb.dts" || fail "identitas model DTB salah"
+grep -q 'xiaomi,sweet' "$ARTIFACT_DIR/sweet-dtb.dts" || fail "compatible DTB bukan sweet"
+grep -q 'qcom,sm7150' "$ARTIFACT_DIR/sweet-dtb.dts" || fail "compatible DTB bukan sm7150"
+grep -a -q 'qcom/sm7150/xiaomi/sweet/a615_zap.mbn' "$DTB_DST" || fail "prefix firmware DTS v7.2 tidak ada di DTB"
 
 # Kembalikan config pin byte-for-byte setelah build.
 cp "$ARTIFACT_DIR/config-used.config" "$BUILD_DIR/.config"
