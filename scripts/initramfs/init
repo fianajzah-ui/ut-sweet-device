@@ -1,6 +1,6 @@
 #!/bin/sh
 # Initramfs direct-ext4 untuk UT 24.04.5 sweet / kernel 7.1.0-sm7150+.
-# Implementasi TAHAP 4B.7 sesuai docs/boot/INITRAMFS_DIRECT_EXT4_DESIGN.md.
+# Implementasi TAHAP 4B.9 sesuai docs/boot/INITRAMFS_DIRECT_EXT4_DESIGN.md.
 # Root: LABEL=UTROOT pada partisi ext4. Tanpa ubuntu.img, loop, exFAT, fsck.
 
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
@@ -211,20 +211,92 @@ normalize_dec_id() {
     printf '%s:%s\n' "$nd_major" "$nd_minor"
 }
 
+# Ambil satu token mountinfo tanpa globbing. Dipakai karena optional fields
+# sebelum separator "-" jumlahnya variabel.
+mountinfo_token() {
+    case "$1" in
+        *' '*)
+            mit_token=${1%% *}
+            mit_rest=${1#* }
+            ;;
+        *)
+            mit_token=$1
+            mit_rest=
+            ;;
+    esac
+}
+
 # Buktikan dari kernel bahwa mountpoint berasal dari dev_t yang diharapkan.
-# Path sumber tidak dibandingkan sebagai string; alias major/minor sama diterima.
+# Format kernel diparse lengkap: 6 field wajib, optional fields, separator "-",
+# lalu minimal 3 field sesudah separator. Entry aktif adalah mount ID terbesar
+# untuk mountpoint target (mount teratas/terlihat), bukan entry pertama yang cocok.
+# Entry target yang tidak lengkap/malformed menggagalkan verifikasi (fail-closed).
 mount_source_matches() {
     ms_target=$1
     ms_expected_hex=$2
     ms_expect=$(normalize_hex_id "$ms_expected_hex") || return 1
-    while read -r ms_id ms_parent ms_dev ms_root ms_mp ms_opts ms_rest; do
-        [ -n "$ms_dev" ] || continue
-        ms_decoded=$(mountinfo_unescape "$ms_mp") || continue
+
+    if [ ! -r "$MOUNTINFO" ]; then
+        log "mountinfo $MOUNTINFO tidak dapat dibaca"
+        return 1
+    fi
+
+    ms_have=0
+    ms_active_id=""
+    ms_active_mount_id=0
+
+    while IFS= read -r ms_line; do
+        [ -n "$ms_line" ] || continue
+
+        ms_rest=$ms_line
+        mountinfo_token "$ms_rest"; ms_id=$mit_token; ms_rest=$mit_rest
+        mountinfo_token "$ms_rest"; ms_parent=$mit_token; ms_rest=$mit_rest
+        mountinfo_token "$ms_rest"; ms_dev=$mit_token; ms_rest=$mit_rest
+        mountinfo_token "$ms_rest"; ms_root=$mit_token; ms_rest=$mit_rest
+        mountinfo_token "$ms_rest"; ms_mp=$mit_token; ms_rest=$mit_rest
+        mountinfo_token "$ms_rest"; ms_opts=$mit_token; ms_rest=$mit_rest
+
+        # Entries yang jelas bukan target diabaikan. Untuk entry target,
+        # ketidakpastian format harus menggagalkan handoff.
+        [ -n "$ms_mp" ] || continue
+        ms_decoded=$(mountinfo_unescape "$ms_mp") 2>/dev/null || ms_decoded=""
         [ "$ms_decoded" = "$ms_target" ] || continue
-        ms_actual=$(normalize_dec_id "$ms_dev") || continue
-        [ "$ms_actual" = "$ms_expect" ] && return 0
-    done < "$MOUNTINFO" 2>/dev/null
-    return 1
+
+        ms_id=$(dec_normalize "$ms_id") || return 1
+        dec_normalize "$ms_parent" >/dev/null || return 1
+        [ -n "$ms_dev" ] || return 1
+        [ "$ms_root" = "/" ] || return 1
+        [ -n "$ms_opts" ] || return 1
+
+        # Lewati optional fields; separator wajib ada, lalu field sesudahnya.
+        ms_sep=0
+        ms_post=0
+        while [ -n "$ms_rest" ]; do
+            mountinfo_token "$ms_rest"
+            ms_tok=$mit_token
+            ms_rest=$mit_rest
+            if [ "$ms_sep" -eq 0 ]; then
+                [ "$ms_tok" = "-" ] && ms_sep=1
+                continue
+            fi
+            ms_post=$((ms_post + 1))
+        done
+        [ "$ms_sep" -eq 1 ] || return 1
+        [ "$ms_post" -ge 3 ] || return 1
+
+        ms_actual=$(normalize_dec_id "$ms_dev") || return 1
+
+        # mount ID monoton naik; ID terbesar adalah mount teratas yang terlihat.
+        if [ "$ms_have" -eq 0 ] || [ "$ms_id" -gt "$ms_active_mount_id" ]; then
+            ms_have=1
+            ms_active_mount_id=$ms_id
+            ms_active_id=$ms_actual
+        fi
+    done 2>/dev/null < "$MOUNTINFO"
+
+    [ "$ms_have" -eq 1 ] || return 1
+    [ "$ms_active_id" = "$ms_expect" ] || return 1
+    return 0
 }
 
 console_openable() {
@@ -262,6 +334,7 @@ recovery_shell() {
 fail() {
     log "GAGAL: $*" >&2
     show_diagnostics >&2
+    cleanup_newroot
     log "masuk shell recovery" >&2
     recovery_shell
 }
