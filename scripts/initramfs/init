@@ -1,6 +1,6 @@
 #!/bin/sh
 # Initramfs direct-ext4 untuk UT 24.04.5 sweet / kernel 7.1.0-sm7150+.
-# Implementasi TAHAP 4B.10 sesuai docs/boot/INITRAMFS_DIRECT_EXT4_DESIGN.md.
+# Implementasi TAHAP 4B.12 sesuai docs/boot/INITRAMFS_DIRECT_EXT4_DESIGN.md.
 # Root: LABEL=UTROOT pada partisi ext4. Tanpa ubuntu.img, loop, exFAT, fsck.
 
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
@@ -19,12 +19,17 @@ BLKID_BIN=""
 BLKID_PATHS="/sbin/blkid /usr/sbin/blkid"
 MOUNTINFO=/proc/self/mountinfo
 MOUNTS=/proc/mounts
+MS_RECORD_COUNT=0
 
-# Karakter escape mountinfo (field mount point).
-TAB_CHAR=$(printf '\011')
-BS_CHAR=$(printf '\134')
-NL_CHAR='
-'
+# Karakter escape mountinfo (field mount point). NL_CHAR dibentuk memakai
+# sentinel karena command substitution membuang newline di akhir output.
+mountinfo_chars() {
+    TAB_CHAR=$(printf '\011')
+    BS_CHAR=$(printf '\134')
+    NL_CHAR=$(printf '\012X')
+    NL_CHAR=${NL_CHAR%X}
+}
+mountinfo_chars
 
 ROOT_SPEC=""
 ROOT_KIND=""
@@ -236,6 +241,7 @@ mount_source_matches() {
     ms_target=$1
     ms_expected_hex=$2
     ms_expect=$(normalize_hex_id "$ms_expected_hex") || return 1
+    MS_RECORD_COUNT=0
 
     if [ ! -r "$MOUNTINFO" ]; then
         log "mountinfo $MOUNTINFO tidak dapat dibaca"
@@ -298,6 +304,7 @@ mount_source_matches() {
         ms_count=$((ms_count + 1))
     done 2>/dev/null < "$MOUNTINFO"
 
+    MS_RECORD_COUNT=$ms_count
     [ "$ms_count" -ge 1 ] || return 1
 
     # Top mount = mount ID yang tidak dipakai sebagai parent ID entry lain
