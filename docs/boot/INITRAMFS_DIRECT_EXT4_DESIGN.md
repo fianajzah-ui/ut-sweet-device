@@ -1,6 +1,6 @@
 # INITRAMFS_DIRECT_EXT4_DESIGN
 
-Status dokumen: **IMPLEMENTED / READY FOR RE-AUDIT** — perbaikan TAHAP 4B.9 terhadap temuan audit independen 4B.8. Sumber `/init` sudah diperbarui dan lulus harness statis; CPIO, rootfs final, QEMU, dan boot sweet masih **BLOCKED / NOT TESTED**.
+Status dokumen: **IMPLEMENTED / READY FOR RE-AUDIT** — perbaikan TAHAP 4B.10 terhadap temuan audit independen 4B.9. Sumber `/init` sudah diperbarui dan lulus harness statis; CPIO, rootfs final, QEMU, dan boot sweet masih **BLOCKED / NOT TESTED**.
 
 Label status yang dipakai:
 
@@ -24,7 +24,7 @@ Ruang lingkup:
 - Menetapkan sumber kebenaran root = `LABEL=UTROOT` + `TYPE=ext4`, bukan nama device; identitas fisik device dibuktikan lewat major/minor (`stat -L`), bukan perbandingan string path.
 - Menjaga proses resolusi root bersifat read-only sampai root terverifikasi.
 - Menyediakan failure path yang diagnostik dan tidak melakukan `fsck` otomatis.
-- Menjadi acuan dokumentasi; `scripts/initramfs/init` diimplementasikan pada TAHAP 4B.5, diperbaiki pada TAHAP 4B.7, dan diperbaiki lagi pada TAHAP 4B.9 untuk parser mountinfo, sementara `build-initramfs.sh`, cmdline, rootfs, dan pipeline masih belum diubah.
+- Menjadi acuan dokumentasi; `scripts/initramfs/init` diimplementasikan pada TAHAP 4B.5, diperbaiki pada TAHAP 4B.7 dan 4B.9, lalu diperbaiki pada TAHAP 4B.10 untuk deteksi top mount berdasarkan parent ID, sementara `build-initramfs.sh`, cmdline, rootfs, dan pipeline masih belum diubah.
 
 Di luar ruang lingkup:
 
@@ -121,7 +121,7 @@ Aturan:
 12. Daftar kandidat dibangun dari `root=` dan dedup berdasarkan identitas yang sama.
 13. **Sebelum** verifikasi dan mount, keunikan label dihitung ulang. Duplikat yang muncul belakangan menggagalkan boot; label yang hilang atau identitas kandidat yang berubah membuat kandidat ditolak.
 14. Setiap kandidat wajib lolos: `[ -b "$dev" ]`, identitas sama dengan device unik `LABEL=UTROOT`, `LABEL=UTROOT`, `TYPE=ext4`, dan UUID cocok bila `root=UUID=...`.
-15. Mount `ro` ke `/newroot`, lalu `mounted_at()` dan `/proc/self/mountinfo` dipakai untuk membuktikan mountpoint dan dev_t sumber (`major:minor` decimal) sesuai `UNIQUE_LABEL_ID`. Seluruh entri mountinfo untuk mountpoint target dikumpulkan; field wajib, optional fields, separator `-`, dan minimal 3 field sesudah separator divalidasi. Escape mountinfo (`\040`, `\011`, `\012`, `\134`) didekode. Root field harus `/`; bind-subroot ditolak. Entry aktif adalah mount ID terbesar/teratas, bukan entry pertama. Entry target yang malformed atau tidak lengkap menggagalkan verifikasi. Jika tidak bisa dibuktikan, cleanup + kandidat ditolak.
+15. Mount `ro` ke `/newroot`, lalu `mounted_at()` dan `/proc/self/mountinfo` dipakai untuk membuktikan mountpoint dan dev_t sumber (`major:minor` decimal) sesuai `UNIQUE_LABEL_ID`. Seluruh entri mountinfo untuk mountpoint target dikumpulkan; field wajib, optional fields, separator `-`, dan minimal 3 field sesudah separator divalidasi. Escape mountinfo (`\040`, `\011`, `\012`, `\134`) didekode. Root field harus `/`; bind-subroot ditolak. Top mount ditentukan dari hubungan parent ID / mount ID menurut `proc_pid_mountinfo(5)`, bukan dari ID terbesar maupun urutan baris. Entry target yang malformed atau tidak lengkap menggagalkan verifikasi. Jika tidak bisa dibuktikan, cleanup + kandidat ditolak.
 16. Verifikasi `/newroot/sbin/init` adalah file reguler dan executable.
 17. `mkdir -p` pseudo-fs diperiksa; kegagalan menghasilkan pesan eksplisit, cleanup, dan recovery. Mount `/newroot/dev`, `/newroot/proc`, `/newroot/sys`; `/newroot/run` dibuat sebagai direktori.
 18. `/newroot/dev/console` diuji dua kali: sebelum `remount,rw` dan lagi tepat sebelum `cd`/`exec`. Kegagalan → cleanup + `fail()`.
@@ -139,7 +139,18 @@ Aturan:
 - root field tepat `/`. Entri bind-subroot seperti `sub` ditolak walaupun mountpoint dan dev_t cocok;
 - escape `\040`, `\011`, `\012`, `\134` yang didekode sebelum perbandingan mountpoint.
 
-Semua entri untuk mountpoint target dikumpulkan. Entri dengan mount ID terbesar dipilih sebagai mount yang terlihat; pencarian tidak berhenti pada entri pertama. Bila entri target memiliki field malformed, separator hilang, root bukan `/`, atau `major:minor` tidak valid, verifikasi gagal (fail-closed) dan kandidat dibatalkan. Pembacaan mountinfo mengalihkan stderr shell ke `/dev/null` dan menggantinya dengan diagnostik `log()` eksplisit, sehingga file tidak dapat dibaca tidak menghasilkan pesan `can't open` yang menyesatkan.
+Semua entri untuk mountpoint target dikumpulkan sebagai rekor `mount ID`, `parent ID`, `major:minor`, `root`, dan `mountpoint`. Mount ID dan parent ID wajib desimal valid; mount ID duplikat ditolak. Struktur entry, separator `-`, jumlah field sesudah separator, root `/`, dan escape tetap divalidasi seperti pada 4B.9.
+
+Top mount ditentukan menurut `proc_pid_mountinfo(5)`:
+
+- Jika mount ID suatu entry dipakai sebagai parent ID oleh entry lain pada mountpoint target yang sama, entry itu bukan top mount.
+- Entry yang mount ID-nya tidak dipakai sebagai parent ID entry lain merupakan kandidat top mount.
+- Harus ditemukan tepat satu kandidat. Nol kandidat (misalnya siklus parent) atau lebih dari satu kandidat (entry tak berelasi) menggagalkan verifikasi secara fail-closed.
+- `major:minor` kandidat top mount inilah yang dibandingkan dengan `UNIQUE_LABEL_ID`.
+- Mount ID terbesar, urutan baris, dan posisi first/last tidak dipakai sebagai dasar pemilihan.
+- Parent ID yang tidak ditemukan dalam subset mountpoint target tidak dianggap malformed; parent dapat berada di luar subset yang sedang diperiksa.
+
+Bila entri target memiliki field malformed, separator hilang, root bukan `/`, `major:minor` tidak valid, mount ID duplikat, atau kandidat top mount ambigu, verifikasi gagal dan kandidat dibatalkan. Pembacaan mountinfo mengalihkan stderr shell ke `/dev/null` dan menggantinya dengan diagnostik `log()` eksplisit, sehingga file tidak dapat dibaca tidak menghasilkan pesan `can't open` yang menyesatkan.
 
 ### Identitas perangkat block
 
@@ -452,6 +463,9 @@ scripts/build-all.sh  jalur boot.img + ubuntu.img
 - Harness 4B.9 mountinfo: single match `PASS`, single mismatch `FAIL`, duplikat target dengan entri pertama cocok dan entri terakhir mismatch `FAIL`, duplikat target dengan entri pertama mismatch dan entri terakhir cocok `PASS`, optional fields `PASS`, separator `-` hilang `FAIL`, root `/` diterima, bind-subroot `FAIL`, semua escape `\040`/`\011`/`\012`/`\134` didekode, mountinfo tidak dapat dibaca `FAIL` tanpa kebocoran pesan shell, `major:minor` malformed `FAIL` (`zz:1`, `1:zz`), field sesudah separator kurang dari 3 `FAIL`, entry target aktif malformed/subroot/tanpa separator `FAIL` meskipun ada entry valid lain. **PASS (81 assertion harness, simulasi)**
 - Harness 4B.9 alur root: `mount -o ro` gagal → retry habis → `fail()` → cleanup → recovery shell; tidak ada handoff `switch_root`. **PASS**
 - Harness 4B.9 parser dijalankan langsung pada fungsi implementasi `scripts/initramfs/init`; mock hanya menggantikan perintah eksternal (`busybox`, `blkid`, `/proc/self/mountinfo`, device stand-in). **VERIFIED**
+- Harness 4B.10 deteksi top mount: A single mount diterima/mismatch ditolak; B normal stacking memilih child sebagai top; C reverse ID tetap memilih child walaupun ID-nya lebih kecil; D three-level stacking memilih C; E duplicate target hanya top mount yang menentukan hasil; F dua kandidat top tak berelasi ditolak; G mount ID duplikat ditolak; H parent ID invalid ditolak; I parent di luar subset diterima; tambahan siklus parent dan dua top dengan satu child ditolak. **PASS**
+- Harness 4B.10 mempertahankan optional fields, separator wajib, escape decoding, root `/`, bind-subroot rejection, mountinfo unreadable fail-closed tanpa kebocoran stderr, serta diagnostik `log()`. **PASS**
+- Total harness final 4B.10: **95 assertion PASS**, tidak ada kegagalan. **VERIFIED (simulasi)**
 - Harness P4: `blkid` tidak ada → gagal di preflight; `blkid` RC `4` → dibedakan dari "belum ditemukan"; stderr tidak disembunyikan. **PASS**
 - Harness P6: UUID uppercase dinormalisasi ke lowercase dan diterima; device hasil resolver berbeda identitas ditolak. **PASS**
 - Harness P7: `mkdir` gagal → pesan eksplisit + cleanup; mount pseudo-fs gagal → cleanup; console dicek dua kali; recovery shell tetap dapat dipanggil setelah `fail()`. **PASS**
@@ -459,6 +473,7 @@ scripts/build-all.sh  jalur boot.img + ubuntu.img
 - Konfigurasi kernel untuk virtio-blk, PL011, ext4, devtmpfs, sysfs, gzip.
 - Status git repository sebelum perbaikan 4B.7: clean pada commit `6376670`, branch `main`, remote `fianajzah-ui/ut-sweet-device`. **VERIFIED**
 - Status git repository sebelum perbaikan 4B.9: clean pada commit `1f40afa52e6aa80890ae233465553ec280692e1a`, branch `main`, remote `refs/heads/main` pada commit yang sama. **VERIFIED**
+- Status git repository sebelum perbaikan 4B.10: clean pada commit `9f6cbf1f8b6e7a696e18eb9f52e8d24c8426a494`, branch `main`, remote `refs/heads/main` pada commit yang sama. **VERIFIED**
 
 Seluruh hasil di atas adalah pengujian statis/simulasi dengan harness sementara. Tidak ada block device nyata, CPIO, QEMU, atau perangkat sweet yang dipakai.
 
@@ -527,7 +542,8 @@ Status saat ini:
 - Audit independen TAHAP 4B.6 selesai dengan keputusan **NOT READY FOR CPIO**. **VERIFIED**
 - Perbaikan TAHAP 4B.7: P1–P7 diterapkan pada `scripts/initramfs/init`; dokumentasi diselaraskan. **IMPLEMENTED**
 - Audit independen TAHAP 4B.8: **NOT READY FOR CPIO REVIEW** karena Major M4 pada pemilihan entri mountinfo. **VERIFIED**
-- Perbaikan TAHAP 4B.9: parser mountinfo format kernel, seleksi entri aktif/terakhir, penolakan bind-subroot, validasi separator dan field, fail-closed pada entri target malformed, diagnostik baca tanpa kebocoran stderr shell, serta cleanup/recovery saat `mount -o ro` gagal. **IMPLEMENTED / VERIFIED (harness statis)**
+- Perbaikan TAHAP 4B.9: parser mountinfo format kernel, penolakan bind-subroot, validasi separator dan field, fail-closed pada entri target malformed, diagnostik baca tanpa kebocoran stderr shell, serta cleanup/recovery saat `mount -o ro` gagal. **IMPLEMENTED / VERIFIED (harness statis)**
+- Perbaikan TAHAP 4B.10: top mount dipilih dari hubungan parent ID / mount ID sesuai `proc_pid_mountinfo(5)`; mount ID terbesar dan urutan baris tidak dipakai; mount ID duplikat, parent ID invalid, nol/lebih dari satu kandidat top ditolak. **IMPLEMENTED / VERIFIED (harness statis)**
 - Identitas pada block device sweet nyata belum diuji; hanya mekanisme `stat -L` yang terverifikasi pada device stand-in. **NOT TESTED**
 - Kernel v7.2 branch/commit tervalidasi: `fd78d17954a86ea6ceb0c535e618ea129e09f8dd`, run `46276478812`. **VERIFIED**
 - Rootfs final belum tersedia; integrasi 893 modul dan firmware belum selesai. **BLOCKED**
@@ -553,12 +569,12 @@ Tidak ada klaim boot berhasil tanpa uji runtime nyata.
 
 ---
 
-## Lampiran A — Implementasi `/init` (sumber: `scripts/initramfs/init`, TAHAP 4B.9)
+## Lampiran A — Implementasi `/init` (sumber: `scripts/initramfs/init`, TAHAP 4B.10)
 
 ```sh
 #!/bin/sh
 # Initramfs direct-ext4 untuk UT 24.04.5 sweet / kernel 7.1.0-sm7150+.
-# Implementasi TAHAP 4B.9 sesuai docs/boot/INITRAMFS_DIRECT_EXT4_DESIGN.md.
+# Implementasi TAHAP 4B.10 sesuai docs/boot/INITRAMFS_DIRECT_EXT4_DESIGN.md.
 # Root: LABEL=UTROOT pada partisi ext4. Tanpa ubuntu.img, loop, exFAT, fsck.
 
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
@@ -786,9 +802,10 @@ mountinfo_token() {
 
 # Buktikan dari kernel bahwa mountpoint berasal dari dev_t yang diharapkan.
 # Format kernel diparse lengkap: 6 field wajib, optional fields, separator "-",
-# lalu minimal 3 field sesudah separator. Entry aktif adalah mount ID terbesar
-# untuk mountpoint target (mount teratas/terlihat), bukan entry pertama yang cocok.
-# Entry target yang tidak lengkap/malformed menggagalkan verifikasi (fail-closed).
+# lalu minimal 3 field sesudah separator. Top mount ditentukan dari hubungan
+# parent ID / mount ID menurut proc_pid_mountinfo(5), bukan dari ID terbesar
+# maupun urutan baris. Entry target yang tidak lengkap/malformed menggagalkan
+# verifikasi secara fail-closed.
 mount_source_matches() {
     ms_target=$1
     ms_expected_hex=$2
@@ -799,9 +816,11 @@ mount_source_matches() {
         return 1
     fi
 
-    ms_have=0
-    ms_active_id=""
-    ms_active_mount_id=0
+    # Rekor disimpan sebagai: newline + id + tab + parent + tab + dev + tab +
+    # root + tab + mountpoint-mentah. Tab/newline tidak muncul pada token
+    # mountinfo karena keduanya diescape kernel menjadi \011 / \012.
+    ms_records=
+    ms_count=0
 
     while IFS= read -r ms_line; do
         [ -n "$ms_line" ] || continue
@@ -821,7 +840,7 @@ mount_source_matches() {
         [ "$ms_decoded" = "$ms_target" ] || continue
 
         ms_id=$(dec_normalize "$ms_id") || return 1
-        dec_normalize "$ms_parent" >/dev/null || return 1
+        ms_parent=$(dec_normalize "$ms_parent") || return 1
         [ -n "$ms_dev" ] || return 1
         [ "$ms_root" = "/" ] || return 1
         [ -n "$ms_opts" ] || return 1
@@ -844,16 +863,46 @@ mount_source_matches() {
 
         ms_actual=$(normalize_dec_id "$ms_dev") || return 1
 
-        # mount ID monoton naik; ID terbesar adalah mount teratas yang terlihat.
-        if [ "$ms_have" -eq 0 ] || [ "$ms_id" -gt "$ms_active_mount_id" ]; then
-            ms_have=1
-            ms_active_mount_id=$ms_id
-            ms_active_id=$ms_actual
-        fi
+        # Mount ID duplikat tidak mungkin pada mountinfo kernel yang valid.
+        case "$ms_records" in
+            *"$NL_CHAR$ms_id$TAB_CHAR"*) return 1 ;;
+        esac
+
+        ms_records="$ms_records$NL_CHAR$ms_id$TAB_CHAR$ms_parent$TAB_CHAR$ms_actual$TAB_CHAR$ms_root$TAB_CHAR$ms_mp"
+        ms_count=$((ms_count + 1))
     done 2>/dev/null < "$MOUNTINFO"
 
-    [ "$ms_have" -eq 1 ] || return 1
-    [ "$ms_active_id" = "$ms_expect" ] || return 1
+    [ "$ms_count" -ge 1 ] || return 1
+
+    # Top mount = mount ID yang tidak dipakai sebagai parent ID entry lain
+    # pada mountpoint target yang sama. Parent di luar subset tidak masalah.
+    ms_top_count=0
+    ms_top_dev=
+
+    while IFS= read -r ms_rec; do
+        [ -n "$ms_rec" ] || continue
+        ms_r_id=${ms_rec%%"$TAB_CHAR"*}
+        ms_rest=${ms_rec#*"$TAB_CHAR"}
+        ms_r_parent=${ms_rest%%"$TAB_CHAR"*}
+        ms_rest=${ms_rest#*"$TAB_CHAR"}
+        ms_r_dev=${ms_rest%%"$TAB_CHAR"*}
+        ms_rest=${ms_rest#*"$TAB_CHAR"}
+        ms_r_root=${ms_rest%%"$TAB_CHAR"*}
+        ms_r_mp=${ms_rest#*"$TAB_CHAR"}
+
+        case "$ms_records" in
+            *"$TAB_CHAR$ms_r_id$TAB_CHAR"*) continue ;;
+        esac
+
+        ms_top_count=$((ms_top_count + 1))
+        ms_top_dev=$ms_r_dev
+    done <<EOF
+$ms_records
+EOF
+
+    # Nol atau lebih dari satu kandidat = ambigu; jangan menebak.
+    [ "$ms_top_count" -eq 1 ] || return 1
+    [ "$ms_top_dev" = "$ms_expect" ] || return 1
     return 0
 }
 

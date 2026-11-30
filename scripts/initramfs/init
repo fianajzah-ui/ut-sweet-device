@@ -1,6 +1,6 @@
 #!/bin/sh
 # Initramfs direct-ext4 untuk UT 24.04.5 sweet / kernel 7.1.0-sm7150+.
-# Implementasi TAHAP 4B.9 sesuai docs/boot/INITRAMFS_DIRECT_EXT4_DESIGN.md.
+# Implementasi TAHAP 4B.10 sesuai docs/boot/INITRAMFS_DIRECT_EXT4_DESIGN.md.
 # Root: LABEL=UTROOT pada partisi ext4. Tanpa ubuntu.img, loop, exFAT, fsck.
 
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
@@ -228,9 +228,10 @@ mountinfo_token() {
 
 # Buktikan dari kernel bahwa mountpoint berasal dari dev_t yang diharapkan.
 # Format kernel diparse lengkap: 6 field wajib, optional fields, separator "-",
-# lalu minimal 3 field sesudah separator. Entry aktif adalah mount ID terbesar
-# untuk mountpoint target (mount teratas/terlihat), bukan entry pertama yang cocok.
-# Entry target yang tidak lengkap/malformed menggagalkan verifikasi (fail-closed).
+# lalu minimal 3 field sesudah separator. Top mount ditentukan dari hubungan
+# parent ID / mount ID menurut proc_pid_mountinfo(5), bukan dari ID terbesar
+# maupun urutan baris. Entry target yang tidak lengkap/malformed menggagalkan
+# verifikasi secara fail-closed.
 mount_source_matches() {
     ms_target=$1
     ms_expected_hex=$2
@@ -241,9 +242,11 @@ mount_source_matches() {
         return 1
     fi
 
-    ms_have=0
-    ms_active_id=""
-    ms_active_mount_id=0
+    # Rekor disimpan sebagai: newline + id + tab + parent + tab + dev + tab +
+    # root + tab + mountpoint-mentah. Tab/newline tidak muncul pada token
+    # mountinfo karena keduanya diescape kernel menjadi \011 / \012.
+    ms_records=
+    ms_count=0
 
     while IFS= read -r ms_line; do
         [ -n "$ms_line" ] || continue
@@ -263,7 +266,7 @@ mount_source_matches() {
         [ "$ms_decoded" = "$ms_target" ] || continue
 
         ms_id=$(dec_normalize "$ms_id") || return 1
-        dec_normalize "$ms_parent" >/dev/null || return 1
+        ms_parent=$(dec_normalize "$ms_parent") || return 1
         [ -n "$ms_dev" ] || return 1
         [ "$ms_root" = "/" ] || return 1
         [ -n "$ms_opts" ] || return 1
@@ -286,16 +289,46 @@ mount_source_matches() {
 
         ms_actual=$(normalize_dec_id "$ms_dev") || return 1
 
-        # mount ID monoton naik; ID terbesar adalah mount teratas yang terlihat.
-        if [ "$ms_have" -eq 0 ] || [ "$ms_id" -gt "$ms_active_mount_id" ]; then
-            ms_have=1
-            ms_active_mount_id=$ms_id
-            ms_active_id=$ms_actual
-        fi
+        # Mount ID duplikat tidak mungkin pada mountinfo kernel yang valid.
+        case "$ms_records" in
+            *"$NL_CHAR$ms_id$TAB_CHAR"*) return 1 ;;
+        esac
+
+        ms_records="$ms_records$NL_CHAR$ms_id$TAB_CHAR$ms_parent$TAB_CHAR$ms_actual$TAB_CHAR$ms_root$TAB_CHAR$ms_mp"
+        ms_count=$((ms_count + 1))
     done 2>/dev/null < "$MOUNTINFO"
 
-    [ "$ms_have" -eq 1 ] || return 1
-    [ "$ms_active_id" = "$ms_expect" ] || return 1
+    [ "$ms_count" -ge 1 ] || return 1
+
+    # Top mount = mount ID yang tidak dipakai sebagai parent ID entry lain
+    # pada mountpoint target yang sama. Parent di luar subset tidak masalah.
+    ms_top_count=0
+    ms_top_dev=
+
+    while IFS= read -r ms_rec; do
+        [ -n "$ms_rec" ] || continue
+        ms_r_id=${ms_rec%%"$TAB_CHAR"*}
+        ms_rest=${ms_rec#*"$TAB_CHAR"}
+        ms_r_parent=${ms_rest%%"$TAB_CHAR"*}
+        ms_rest=${ms_rest#*"$TAB_CHAR"}
+        ms_r_dev=${ms_rest%%"$TAB_CHAR"*}
+        ms_rest=${ms_rest#*"$TAB_CHAR"}
+        ms_r_root=${ms_rest%%"$TAB_CHAR"*}
+        ms_r_mp=${ms_rest#*"$TAB_CHAR"}
+
+        case "$ms_records" in
+            *"$TAB_CHAR$ms_r_id$TAB_CHAR"*) continue ;;
+        esac
+
+        ms_top_count=$((ms_top_count + 1))
+        ms_top_dev=$ms_r_dev
+    done <<EOF
+$ms_records
+EOF
+
+    # Nol atau lebih dari satu kandidat = ambigu; jangan menebak.
+    [ "$ms_top_count" -eq 1 ] || return 1
+    [ "$ms_top_dev" = "$ms_expect" ] || return 1
     return 0
 }
 
