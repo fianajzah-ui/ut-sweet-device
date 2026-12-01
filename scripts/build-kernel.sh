@@ -4,11 +4,11 @@ source "$(dirname "$0")/env.sh"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-[ -d "$KERNEL_DIR/.git" ] || fail "jalankan fetch-kernel.sh dulu"
+git -C "$KERNEL_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 || fail "jalankan fetch-kernel.sh dulu; kernel source bukan git worktree: $KERNEL_DIR"
 
 actual=$(git -C "$KERNEL_DIR" rev-parse HEAD)
 [ "$actual" = "$KERNEL_COMMIT" ] || fail "HEAD kernel $actual != $KERNEL_COMMIT"
-[ -z "$(git -C "$KERNEL_DIR" status --porcelain)" ] || fail "worktree kernel tidak bersih"
+[ -z "$(git --no-optional-locks -C "$KERNEL_DIR" status --porcelain)" ] || fail "worktree kernel tidak bersih"
 grep -q '^VERSION = 7$' "$KERNEL_DIR/Makefile" || fail "VERSION bukan 7"
 grep -q '^PATCHLEVEL = 1$' "$KERNEL_DIR/Makefile" || fail "PATCHLEVEL bukan 1"
 grep -q '^SUBLEVEL = 0$' "$KERNEL_DIR/Makefile" || fail "SUBLEVEL bukan 0"
@@ -25,7 +25,7 @@ EXPECTED_MODULES="${KERNEL_MODULE_COUNT:-893}"
 
 # BUILD_DIR harus benar-benar baru/terisolasi. Jangan hapus artefak lama.
 if [ -d "$BUILD_DIR" ] && [ -n "$(find "$BUILD_DIR" -mindepth 1 -print -quit)" ]; then
-    fail "BUILD_DIR tidak kosong: $BUILD_DIR (kemungkinan output v6.13.4)"
+    fail "BUILD_DIR tidak kosong: $BUILD_DIR (jangan campur output versi lain; pakai direktori baru v7.2)"
 fi
 mkdir -p "$BUILD_DIR" "$ARTIFACT_DIR/dtbs/qcom" "$ARTIFACT_DIR/modules"
 
@@ -36,26 +36,46 @@ cp "$CONFIG_FILE" "$ARTIFACT_DIR/config-used.config"
 echo "$KERNEL_BASE_CONFIG_SHA256  $ARTIFACT_DIR/config-used.config" | sha256sum --check -
 cp "$CONFIG_FILE" "$BUILD_DIR/.config"
 
-# Compiler final sesuai kontrak 4C.3.
+# Compiler v7.2.
+# CI/default target memakai LLVM 18.1.3 + suffix -18.
+# Lokal diizinkan memakai compiler lain secara eksplisit:
+#   LLVM_SUFFIX_OPT="" REQUIRE_LLVM_VERSION="" CLANG_BIN=clang LLD_BIN=ld.lld LLVM_AR_BIN=llvm-ar
+LLVM_SUFFIX="${LLVM_SUFFIX_OPT-${KERNEL_COMPILER_SUFFIX:--18}}"
+CLANG_BIN="${CLANG_BIN-clang${LLVM_SUFFIX}}"
+LLD_BIN="${LLD_BIN-ld.lld${LLVM_SUFFIX}}"
+LLVM_AR_BIN="${LLVM_AR_BIN-llvm-ar${LLVM_SUFFIX}}"
+REQUIRE_LLVM_VERSION="${REQUIRE_LLVM_VERSION-$KERNEL_COMPILER_VERSION}"
+if [ -n "$LLVM_SUFFIX" ]; then LLVM_VALUE="$LLVM_SUFFIX"; else LLVM_VALUE=1; fi
+
+command -v "$CLANG_BIN" >/dev/null || fail "clang tidak ada: $CLANG_BIN"
+command -v "$LLD_BIN" >/dev/null || fail "ld.lld tidak ada: $LLD_BIN"
+command -v "$LLVM_AR_BIN" >/dev/null || fail "llvm-ar tidak ada: $LLVM_AR_BIN"
+
 {
-    clang-18 --version
-    ld.lld-18 --version
-    llvm-ar-18 --version
+    "$CLANG_BIN" --version
+    "$LLD_BIN" --version
+    "$LLVM_AR_BIN" --version
 } | tee "$ARTIFACT_DIR/compiler-version.txt"
-clang-18 --version | grep -q '18.1.3' || fail "clang-18 bukan 18.1.3"
-ld.lld-18 --version | grep -q '18.1.3' || fail "ld.lld-18 bukan 18.1.3"
-llvm-ar-18 --version | grep -q '18.1.3' || fail "llvm-ar-18 bukan 18.1.3"
+
+if [ -n "$REQUIRE_LLVM_VERSION" ]; then
+    "$CLANG_BIN" --version | grep -qF "$REQUIRE_LLVM_VERSION" || fail "$CLANG_BIN bukan $REQUIRE_LLVM_VERSION"
+    "$LLD_BIN" --version | grep -qF "$REQUIRE_LLVM_VERSION" || fail "$LLD_BIN bukan $REQUIRE_LLVM_VERSION"
+    "$LLVM_AR_BIN" --version | grep -qF "$REQUIRE_LLVM_VERSION" || fail "$LLVM_AR_BIN bukan $REQUIRE_LLVM_VERSION"
+fi
+
+# Image version check mengikuti compiler actual; kosongkan untuk menonaktifkan check ketat.
+EXPECTED_LLVM_VERSION="${EXPECTED_LLVM_VERSION-$REQUIRE_LLVM_VERSION}"
 
 echo "== build kernel v7.2 =="
 make -C "$KERNEL_DIR" O="$BUILD_DIR" \
-    ARCH=arm64 LLVM=-18 LLVM_IAS=1 \
+    ARCH=arm64 LLVM="$LLVM_VALUE" LLVM_IAS=1 LLVM_AR="$LLVM_AR_BIN" \
     -j"$JOBS" \
     Image vmlinuz.efi dtbs modules \
     2>&1 | tee "$ARTIFACT_DIR/build.log"
 
 # KVER berasal dari build yang sama, bukan dari CONFIG_LOCALVERSION saja.
 KVER=$(make -s -C "$KERNEL_DIR" O="$BUILD_DIR" \
-    ARCH=arm64 LLVM=-18 LLVM_IAS=1 kernelrelease)
+    ARCH=arm64 LLVM="$LLVM_VALUE" LLVM_IAS=1 LLVM_AR="$LLVM_AR_BIN" kernelrelease)
 [ "$KVER" = "$EXPECTED_KVER" ] || fail "kernelrelease $KVER != $EXPECTED_KVER"
 echo "$KVER" > "$ARTIFACT_DIR/kernelrelease.txt"
 
@@ -66,8 +86,10 @@ echo "$KVER" > "$ARTIFACT_DIR/kernelrelease.txt"
 img_line=$(strings -a "$IMAGE" | grep -m1 -F "Linux version $KVER" || true)
 [ -n "$img_line" ] || fail "Image tidak memuat Linux version $KVER"
 echo "$img_line" > "$ARTIFACT_DIR/image-version.txt"
-echo "$img_line" | grep -q 'Ubuntu clang version 18.1.3' || fail "Image tidak memuat compiler 18.1.3"
-echo "$img_line" | grep -q 'Ubuntu LLD 18.1.3' || fail "Image tidak memuat LLD 18.1.3"
+if [ -n "$EXPECTED_LLVM_VERSION" ]; then
+    echo "$img_line" | grep -qE "clang version ${EXPECTED_LLVM_VERSION}([^0-9.]|$)" || fail "Image tidak memuat clang $EXPECTED_LLVM_VERSION"
+    echo "$img_line" | grep -qE "LLD ${EXPECTED_LLVM_VERSION}([^0-9.]|$)|LLD version ${EXPECTED_LLVM_VERSION}([^0-9.]|$)" || fail "Image tidak memuat LLD $EXPECTED_LLVM_VERSION"
+fi
 
 # Catat perubahan metadata compiler dari syncconfig secara terpisah.
 cp "$BUILD_DIR/.config" "$ARTIFACT_DIR/config-after-build.raw"
@@ -121,10 +143,15 @@ if unexpected:
     sys.exit(1)
 PY
 
-# Modul dari build yang sama.
+# Modul dari build yang sama. Pakai kmod `depmod`; di Termux tanpa kmod
+# pakai fallback text modules.dep/modules.alias lokal.
+DEPMOD="${DEPMOD:-}"
+if [ -z "$DEPMOD" ]; then
+    if command -v depmod >/dev/null 2>&1; then DEPMOD=depmod; else DEPMOD="$ROOT_DIR/scripts/depmod-fallback.py"; fi
+fi
 make -C "$KERNEL_DIR" O="$BUILD_DIR" \
-    ARCH=arm64 LLVM=-18 LLVM_IAS=1 \
-    INSTALL_MOD_PATH="$ARTIFACT_DIR/modules" \
+    ARCH=arm64 LLVM="$LLVM_VALUE" LLVM_IAS=1 LLVM_AR="$LLVM_AR_BIN" \
+    INSTALL_MOD_PATH="$ARTIFACT_DIR/modules" DEPMOD="$DEPMOD" \
     modules_install 2>&1 | tee -a "$ARTIFACT_DIR/build.log"
 
 kver_dirs=$(find "$ARTIFACT_DIR/modules/lib/modules" -mindepth 1 -maxdepth 1 -type d -printf '%f\n')

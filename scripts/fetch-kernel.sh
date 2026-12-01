@@ -8,7 +8,8 @@ if [ "$KERNEL_REF" != "$KERNEL_COMMIT" ]; then
 fi
 
 mkdir -p "$WORK_DIR"
-if [ ! -d "$KERNEL_DIR/.git" ]; then
+# .git bisa berupa direktori (repo normal) atau file (git worktree).
+if ! git -C "$KERNEL_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     git clone --filter=blob:none "$KERNEL_REPO" "$KERNEL_DIR"
 fi
 
@@ -21,7 +22,7 @@ if [ "$actual" != "$KERNEL_COMMIT" ]; then
     echo "HEAD kernel $actual != pin $KERNEL_COMMIT" >&2
     exit 1
 fi
-if [ -n "$(git status --porcelain)" ]; then
+if [ -n "$(git --no-optional-locks status --porcelain)" ]; then
     echo "worktree kernel tidak bersih" >&2
     exit 1
 fi

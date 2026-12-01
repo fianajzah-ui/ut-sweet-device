@@ -5,16 +5,21 @@ Semua yang ditambahkan di sini berasal dari referensi device yang sama
 
 ## Kernel
 
+**Jalur aktif tunggal: kernel v7.2 sweet.** Jangan memakai `sm7150-pmos-6.13.4.config`
+atau source `v6.13.4` sebagai basis; konfigurasi lama hanya referensi historis
+yang tetap disimpan tanpa dihapus.
+
 | Item | Sumber | Pin |
 |---|---|---|
-| Kode kernel | `sm7150-mainline/linux` | `v6.13.4` / `641573a636580b92a2bb293440d5affb2301e8cb` |
-| Base config | `postmarketOS/pmaports` `linux-postmarketos-qcom-sm7150` | `config-postmarketos-qcom-sm7150.aarch64` (kernel 6.13.4), SHA256 `b2a39895...` |
-| Fragment UT | `configs/kernel/sm7150-ut.fragment` | repo ini |
+| Kode kernel | `sm7150-mainline/linux` | `v7.2` / `fd78d17954a86ea6ceb0c535e618ea129e09f8dd` |
+| Kernel release | `7.1.0-sm7150+` | `KERNEL_RELEASE` di `configs/pins.env`; source `VERSION=7`, `PATCHLEVEL=1`, `SUBLEVEL=0`, `CONFIG_LOCALVERSION="-sm7150"`, localversion `+` |
+| Base config | repo ini | `configs/kernel/sm7150-ut-v7.2.config`, SHA256 `c260b3af022f0a6e851bb6706574a82d4eaf482fec3b9277b4d91ca91c2f2527`, dipakai apa adanya tanpa merge fragment |
+| Pipeline | `.github/workflows/build-kernel-v7.2.yml` | `scripts/fetch-kernel.sh`, `scripts/build-kernel.sh`, `scripts/build-rootfs.sh`, `scripts/build-initramfs.sh`, `scripts/make_bootimg.py` |
 
-Kenapa base config referensi dipakai: `sm7150.config` upstream hanyalah
-fragment dan tidak mengaktifkan banyak driver yang dibutuhkan device
-(`ATH10K_SNOC`, `QRTR_MHI`, audio `sm8250`, haptics, RMTFS, dll). Config
-postmarketOS sudah tergenerate lengkap untuk kernel versi yang sama persis.
+Base config v7.2 `configs/kernel/sm7150-ut-v7.2.config` dipakai apa adanya,
+tanpa merge `sm7150-ut.fragment`, `sm7150.config`, atau
+`sm7150-pmos-6.13.4.config`. Config upstream `sm7150.config` hanyalah fragment;
+config pmOS 6.13.4 tidak dipakai sebagai basis v7.2.
 
 ## Firmware
 

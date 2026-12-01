@@ -14,7 +14,7 @@ mkdir -p "$INITRAMFS_DIR"/{bin,sbin,etc,dev,proc,sys,newroot,run/utroot} \
 
 cp "$ROOTFS_DIR/bin/busybox" "$INITRAMFS_DIR/bin/busybox"
 chmod 0755 "$INITRAMFS_DIR/bin/busybox"
-for applet in sh losetup mount umount switch_root echo cat mkdir sleep; do
+for applet in sh losetup mount umount switch_root echo cat mkdir sleep stat ls tr; do
     ln -sf busybox "$INITRAMFS_DIR/bin/$applet"
 done
 

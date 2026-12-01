@@ -133,7 +133,7 @@ apt-get -y --no-install-recommends install "$@"
 echo "== Firmware sweet =="
 "$ROOT_DIR/scripts/fetch-firmware.sh"
 
-# Jalur ini harus sama persis dengan firmware-name di DTS sweet v6.13.4:
+# Jalur ini harus sama persis dengan firmware-name di DTS sweet v7.2:
 #   qcom/sm7150/sweet/{adsp,cdsp,ipa_fws,modem,venus,wlanmdsp}...
 FWDIR="$ROOTFS_DIR/lib/firmware/$FIRMWARE_INSTALL_DIR"
 "${SUDO[@]}" find "$FIRMWARE_DIR" -maxdepth 1 -type f \( -name '*.mbn' -o -name '*.jsn' \) \
@@ -160,11 +160,26 @@ done
 "${SUDO[@]}" chown -R root:root "$ROOTFS_DIR/lib/firmware"
 
 echo "== Modul kernel =="
-KVER=$(make -s -C "$KERNEL_DIR" ARCH=arm64 \
-    CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}" kernelrelease)
-"${SUDO[@]}" make -C "$KERNEL_DIR" ARCH=arm64 \
-    CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}" \
-    INSTALL_MOD_PATH="$ROOTFS_DIR" modules_install
+# Gunakan output build v7.2 yang sama (O="$BUILD_DIR"), bukan source tree
+# tanpa konfigurasi. Kernel release 7.1.0-sm7150+ bukan dari nama source v7.2.
+LLVM_SUFFIX="${LLVM_SUFFIX_OPT-${KERNEL_COMPILER_SUFFIX:--18}}"
+if [ -n "$LLVM_SUFFIX" ]; then LLVM_VALUE="$LLVM_SUFFIX"; else LLVM_VALUE=1; fi
+LLVM_AR_BIN="${LLVM_AR_BIN-llvm-ar${LLVM_SUFFIX}}"
+KVER=$(make -s -C "$KERNEL_DIR" O="$BUILD_DIR" ARCH=arm64 \
+    LLVM="$LLVM_VALUE" LLVM_IAS=1 LLVM_AR="$LLVM_AR_BIN" kernelrelease)
+if [ -d "$ARTIFACT_DIR/modules/lib/modules/$KVER" ]; then
+    # build-kernel.sh sudah memverifikasi modul, vermagic, modules.dep, dan
+    # modules.alias. Pakai persis modul dari build yang sama.
+    "${SUDO[@]}" mkdir -p "$ROOTFS_DIR/lib/modules"
+    "${SUDO[@]}" rm -rf "$ROOTFS_DIR/lib/modules/$KVER"
+    "${SUDO[@]}" cp -a "$ARTIFACT_DIR/modules/lib/modules/$KVER" \
+        "$ROOTFS_DIR/lib/modules/$KVER"
+else
+    "${SUDO[@]}" make -C "$KERNEL_DIR" O="$BUILD_DIR" ARCH=arm64 \
+        LLVM="$LLVM_VALUE" LLVM_IAS=1 LLVM_AR="$LLVM_AR_BIN" \
+        INSTALL_MOD_PATH="$ROOTFS_DIR" DEPMOD=/bin/true modules_install
+    "${SUDO[@]}" chroot "$ROOTFS_DIR" /bin/bash -c "depmod -a '$KVER'"
+fi
 "${SUDO[@]}" cp "$ARTIFACT_DIR/dtbs/qcom/sm7150-xiaomi-sweet.dtb" \
     "$ROOTFS_DIR/boot/dtbs/qcom/sm7150-xiaomi-sweet.dtb"
 "${SUDO[@]}" chroot "$ROOTFS_DIR" /bin/bash -c "depmod -a '$KVER'"
