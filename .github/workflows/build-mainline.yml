@@ -21,7 +21,7 @@ env:
     clang-18 lld-18 llvm-18 libclang-18-dev
     build-essential gcc g++ make ninja-build pkg-config
     libelf-dev libssl-dev libncurses-dev
-    libzstd-dev zlib1g-dev liblz4-dev libxz-dev
+    libzstd-dev zlib1g-dev liblz4-dev liblzma-dev
     libglib2.0-dev libcap-dev libudev-dev libnuma-dev
     libtraceevent-dev libpfm4-dev libdw-dev libbpf-dev
     binutils binutils-dev dwarves kmod
