@@ -139,7 +139,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
-      WORK_DIR: ${{ runner.temp }}/ut-sweet-work
+      WORK_DIR: ${{ github.workspace }}/work
       OUT_DIR: ${{ github.workspace }}/out
 
       # Kernel v7.2 aktif tunggal; pin dari configs/pins.env, jangan memakai v6.13.4.
