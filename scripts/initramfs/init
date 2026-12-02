@@ -610,8 +610,7 @@ build_candidates() {
         label)
             add_candidate "$UNIQUE_LABEL_DEV"
             # Fallback hanya untuk mode label/default; dedupe by identity.
-            add_candidate /dev/mmcblk0p2
-            add_candidate /dev/mmcblk1p2
+            # MikroSD tidak digunakan sebagai root filesystem (keputusan desain No. 1).
             ;;
         uuid)
             bc_resolved=$(probe_blkid -U "$ROOT_VALUE")

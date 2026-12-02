@@ -6,7 +6,7 @@ source "$(dirname "$0")/env.sh"
 mkdir -p "$WORK_DIR" "$ARTIFACT_DIR"
 
 FETCH_KERNEL="${FETCH_KERNEL:-1}"
-ROOTFS_MODE="${ROOTFS_MODE:-image}"
+ROOTFS_MODE="image"
 export ROOTFS_MODE
 
 # FETCH_KERNEL=0: pakai kernel v7.2 pinned yang sudah ada; jangan git fetch.
@@ -53,8 +53,7 @@ root, out = sys.argv[1], sys.argv[2]
 rootfs_mode = os.environ.get("ROOTFS_MODE", "image")
 files = ["boot.img", "Image.gz", "initramfs.cpio.gz",
          "dtbs/qcom/sm7150-xiaomi-sweet.dtb"]
-if rootfs_mode != "microsd":
-    files.append("rootfs-xiaomi-sweet.img")
+files.append("rootfs-xiaomi-sweet.img")
 manifest = {
     "device": "sweet",
     "target": "ubuntu-touch-24.04-mainline",

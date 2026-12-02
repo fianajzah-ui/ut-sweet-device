@@ -276,7 +276,7 @@ rm -f /usr/bin/qemu-aarch64-static
 : > /etc/resolv.conf
 '
 
-IMAGE="$ARTIFACT_DIR/ubuntu.img"
+IMAGE="$ARTIFACT_DIR/rootfs-xiaomi-sweet.img"
 "${SUDO[@]}" rm -f "$IMAGE"
 "${SUDO[@]}" truncate -s "${IMAGE_SIZE_MB}M" "$IMAGE"
 # Sengaja memakai mke2fs -d, bukan loop mount.
