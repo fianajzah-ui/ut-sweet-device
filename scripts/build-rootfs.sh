@@ -280,7 +280,7 @@ IMAGE="$ARTIFACT_DIR/rootfs-xiaomi-sweet.img"
 "${SUDO[@]}" rm -f "$IMAGE"
 "${SUDO[@]}" truncate -s "${IMAGE_SIZE_MB}M" "$IMAGE"
 # Sengaja memakai mke2fs -d, bukan loop mount.
-"${SUDO[@]}" mke2fs -q -F -t ext4 -b 4096 -L UTROOT \
+"${SUDO[@]}" mke2fs -q -F -t ext4 -b 4096 -L pmOS_root \
     -E root_owner=0:0 -d "$ROOTFS_DIR" "$IMAGE"
 "${SUDO[@]}" e2fsck -fy "$IMAGE" >/dev/null
 

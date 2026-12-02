@@ -5,7 +5,7 @@
 
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 
-LABEL_WANTED=UTROOT
+LABEL_WANTED=pmOS_root
 FSTYPE_WANTED=ext4
 MAX_RETRY=30
 NEWROOT=/newroot
