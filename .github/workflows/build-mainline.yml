@@ -193,8 +193,21 @@ jobs:
           mkdir -p work/u-boot
           git clone --depth 1 --branch "$U_BOOT_PIN" https://github.com/sm7150-mainline/u-boot.git work/u-boot
           cd work/u-boot
-          # Konfigurasi upstream untuk Xiaomi Mocha / Redmi Note 10 Pro (sweet).
-          make mocha_defconfig
+          # Base upstream config: Qualcomm (Snapdragon 8 / SM7150 sweet family) + EFI boot support.
+          make qcom_defconfig
+          # Layer upstream supplemental config for the tauchgang branch and phone board settings.
+          cat configs/tauchgang.config >> .config
+          cat board/qualcomm/qcom-phone.config >> .config
+          make olddefconfig
+          # Verify the resulting .config before building.
+          grep -q '^CONFIG_ARCH_SNAPDRAGON=y' .config
+          grep -q '^CONFIG_UFS=y' .config
+          grep -q '^CONFIG_QCOM_UFS=y' .config
+          grep -q '^CONFIG_FIT=y' .config
+          grep -q '^CONFIG_BOOTSTD_FULL=y' .config
+          grep -q '^CONFIG_BLKMAP=y' .config
+          grep -q '^CONFIG_CMD_BLKMAP=y' .config
+          grep -q '^CONFIG_ENV_DEFAULT_ENV_TEXT_FILE="board/qualcomm/qcom-phone.env"' .config
           make -j$(nproc)
           test -f u-boot.bin
           cp u-boot.bin ../out/
@@ -228,28 +241,6 @@ jobs:
           set -euo pipefail
           df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
           ./scripts/build-all.sh
-
-      - name: Generate systemd-boot ESP image
-        run: |
-          set -euo pipefail
-          echo "=== Generating systemd-boot ESP image ==="
-          mkdir -p esp/EFI/systemd/loader/entries esp/dtbs/qcom
-          echo "default ubuntu" > esp/EFI/systemd/loader/loader.conf
-          echo "timeout 3" >> esp/EFI/systemd/loader/loader.conf
-          cat > esp/EFI/systemd/loader/entries/ubuntu.conf << 'EOF'
-          title Ubuntu Touch
-          linux /vmlinuz.efi
-          initrd /initramfs.cpio.gz
-          devicetree /dtbs/qcom/sm7150-xiaomi-sweet.dtb
-          options root=LABEL=pmOS_root rootfstype=ext4 rootwait
-          EOF
-          cp "$OUT_DIR/vmlinuz.efi" esp/vmlinuz.efi
-          cp "$OUT_DIR/initramfs.cpio.gz" esp/initramfs.cpio.gz
-          cp "$OUT_DIR/dtbs/qcom/sm7150-xiaomi-sweet.dtb" esp/dtbs/qcom/sm7150-xiaomi-sweet.dtb
-          dd if=/dev/zero of=esp/esp.img bs=1M count=64
-          mkfs.vfat -n "ESP" esp.img
-          cp esp.img out/esp.img
-          rm -rf esp
 
       - name: Verify artifacts
         run: |

@@ -21,7 +21,7 @@ repository's scripts and workflows:
 
 2. U-Boot Tauchgang (u-boot.bin)
    — Built from: https://github.com/sm7150-mainline/u-boot.git, branch "tauchgang", pin "f8c04469e8284aa2f1691a30aa3b7dc59fa0b8cd"
-   — Config: `mocha_defconfig` (upstream Xiaomi Mocha / Redmi Note 10 Pro sweet)
+   — Config: `qcom_defconfig` + `tauchgang.config` + `board/qualcomm/qcom-phone.config` (upstream Qualcomm/Snapdragon 8 sweet stack)
    — Payload: `u-boot.bin` (contains U-Boot only). It does NOT contain the Linux kernel.
    — ABL loads this U-Boot payload; the repository does not fabricate an Android boot image.
    — ABL does NOT load a Linux kernel directly.

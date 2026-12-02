@@ -44,8 +44,21 @@ if [ "$ACTUAL_COMMIT" != "$U_BOOT_PIN" ]; then
     exit 1
 fi
 
-# Build U-Boot dengan konfigurasi upstream untuk Xiaomi Mocha / Redmi Note 10 Pro (sweet).
-make -C "$U_BOOT_SRC" mocha_defconfig || { echo "FATAL: make mocha_defconfig gagal" >&2; exit 1; }
+# Build U-Boot dengan konfigurasi upstream untuk Qualcomm Snapdragon 8 (SM7150 sweet family).
+make -C "$U_BOOT_SRC" qcom_defconfig || { echo "FATAL: make qcom_defconfig gagal" >&2; exit 1; }
+# Layer upstream supplemental config for the tauchgang branch and phone board settings.
+cat "$U_BOOT_SRC/configs/tauchgang.config" >> "$U_BOOT_SRC/.config"
+cat "$U_BOOT_SRC/board/qualcomm/qcom-phone.config" >> "$U_BOOT_SRC/.config"
+make -C "$U_BOOT_SRC" olddefconfig || { echo "FATAL: make olddefconfig gagal" >&2; exit 1; }
+# Verifikasi hasil konfigurasi sebelum build.
+grep -q '^CONFIG_ARCH_SNAPDRAGON=y' "$U_BOOT_SRC/.config"
+grep -q '^CONFIG_UFS=y' "$U_BOOT_SRC/.config"
+grep -q '^CONFIG_QCOM_UFS=y' "$U_BOOT_SRC/.config"
+grep -q '^CONFIG_FIT=y' "$U_BOOT_SRC/.config"
+grep -q '^CONFIG_BOOTSTD_FULL=y' "$U_BOOT_SRC/.config"
+grep -q '^CONFIG_BLKMAP=y' "$U_BOOT_SRC/.config"
+grep -q '^CONFIG_CMD_BLKMAP=y' "$U_BOOT_SRC/.config"
+grep -q '^CONFIG_ENV_DEFAULT_ENV_TEXT_FILE="board/qualcomm/qcom-phone.env"' "$U_BOOT_SRC/.config"
 make -C "$U_BOOT_SRC" -j$(nproc) 2>&1 | tail -10
 
 # Verifikasi u-boot binary ada
