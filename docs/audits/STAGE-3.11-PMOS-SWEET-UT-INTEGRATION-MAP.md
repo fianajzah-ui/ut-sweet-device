@@ -23,14 +23,7 @@ ABL (Android Boot Loader)
   → mount carrier (ubuntu.img label UTROOT /dev/loop0)
   → switch_root /newroot /sbin.init → systemd UT userspace
 ```
-
-**Alternative direct path** (baseline, no U-Boot):
-```
-ABL → Android boot image v2 → kernel Linux 6.13.4 (vmlinuz.efi/EFI stub)
-       → initramfs UT → switch_root → systemd UT userspace
-```
-
-Both paths share the same `ubuntu.img` (ext4 label `UTROOT`) as root carrier. U-Boot is an **optional** second-stage, not a requirement.
+U-Boot is the required second-stage bootloader for the selected project architecture. The direct ABL-to-Linux-kernel path is excluded and must not be presented as an alternative.
 
 **Partition roles** (from MAP-08/07, read-only observations):
 - `boot`: Android `boot` partition, header v2, carries kernel+ramdisk+DTB (or U-Boot payload)
