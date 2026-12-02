@@ -161,7 +161,7 @@ jobs:
       LLD_BIN: ld.lld-18
       LLVM_AR_BIN: llvm-ar-18
 
-      # Full build tetap menghasilkan ubuntu.img. rootfs microSD tidak disentuh.
+      Full build menghasilkan boot.img dan rootfs-xiaomi-sweet.img.
       ROOTFS_MODE: image
 
     steps:
@@ -250,7 +250,6 @@ jobs:
             out/Image.gz
             out/initramfs.cpio.gz
             out/dtbs/qcom/sm7150-xiaomi-sweet.dtb
-            out/ubuntu.img
             out/manifest.json
             out/SHA256SUMS
             out/kernel-manifest.json

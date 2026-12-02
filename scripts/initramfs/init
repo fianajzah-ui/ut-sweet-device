@@ -353,7 +353,6 @@ show_diagnostics() {
     log "/proc/partitions:"
     "$BB_BIN" cat /proc/partitions 2>/dev/null || true
     log "candidate devices:"
-    "$BB_BIN" ls -l /dev/mmcblk* /dev/mmcblk*p2 /dev/mmcblk*p1 2>/dev/null || true
 }
 
 recovery_shell() {

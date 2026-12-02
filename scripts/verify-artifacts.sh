@@ -10,11 +10,8 @@ required=(
     dtbs/qcom/sm7150-xiaomi-sweet.dtb
     manifest.json
     SHA256SUMS
+    rootfs-xiaomi-sweet.img
 )
-# ROOTFS_MODE=microsd: rootfs microSD disiapkan di luar artifact; tidak memerlukan ubuntu.img.
-if [ "${ROOTFS_MODE:-image}" != "microsd" ]; then
-    required+=(rootfs-xiaomi-sweet.img)
-fi
 for f in "${required[@]}"; do
     [ -f "$f" ] || { echo "artifact hilang: $f" >&2; exit 1; }
 done
