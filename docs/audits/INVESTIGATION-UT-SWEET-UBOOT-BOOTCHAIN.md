@@ -65,9 +65,11 @@
 ### 2.3 EFI/handoff mechanism from source evidence
 
 - **U-Boot does NOT directly load kernel+initramfs+DTB** into Linux registers. Instead:
-  1. U-Boot → `bootefi bootmgr` → UEFI boot manager → ESP FAT32 → systemd-boot EFI app.
-  2. systemd-boot → loads kernel EFI + initramfs + DTB from `loader/entries/*.conf`.
-- **EFI stub kernel:** Kernel UT `Image.gz` is PE/EFI stub (`4d 5a 40fa` after decompression). With `CONFIG_EFI_GENERIC_STUB=y`, the kernel can be loaded directly by systemd-boot as an EFI executable.
+  1. U-Boot → `bootefi bootmgr` → UEFI boot manager → ESP FAT32.
+     - **Note:** `bootefi bootmgr` is the UEFI boot manager entry point; it does **not** by itself prove that `systemd-boot` is the installed bootloader on the device. The actual bootloader present on the ESP must be verified independently.
+  2. UEFI boot manager → loads `BOOTAA64.EFI` (whether systemd-boot, another EFI app, or a custom build).
+  3. If systemd-boot is present: it loads kernel EFI + initramfs + DTB from `loader/entries/*.conf`.
+- **EFI stub kernel:** Kernel UT `Image.gz` is gzip-compressed PE/EFI stub (`4d 5a 40fa` magic after decompression). `CONFIG_EFI_GENERIC_STUB=y` enables the kernel to be loaded by an EFI boot manager, but **does not by itself prove that `Image.gz` is directly bootable as-is**; the gzip compression must be stripped or the loader must support decompressing on the fly.
 - **Classification:** VERIFIED (source/config); `BELUM DIKETAHUI` at runtime without device.
 
 ### 2.4 Differences: pmOS vs UT U-Boot handoff
@@ -94,9 +96,9 @@
 
 ### 3.2 ESP location and filesystem
 
-- **ESP FAT32 location:** `cache` partition or any partition >256 MB without firmware (per postmarketOS 2025-03-09 migration).
+- **ESP FAT32 location:** Per postmarketOS 2025-03-09 migration docs, the FAT32 system partition exists on devices with a partition >256 MB that does not contain firmware. On `sweet`, the exact partition bearing the ESP must be verified through `pmaports-src` device package configuration or runtime `blkid`; it is not assumed to be `cache` without exact evidence.
 - **ESP contents:** `BOOTAA64.EFI`, `loader/loader.conf`, `loader/entries/*.conf`, kernel EFI/initramfs/DTB.
-- **Classification:** VERIFIED
+- **Classification:** VERIFIED (partition identity requires runtime verification)
 
 ### 3.3 microSD card access from U-Boot
 
@@ -107,9 +109,9 @@
 
 | Component | Partition | Label/UUID | Classification |
 |---|---|---|---|
-| ESP FAT32 | `cache` (or >256MB partition) | None (raw FAT32) | VERIFIED |
-| Root carrier | `userdata` (pmOS) or `ubuntu.img` label `UTROOT` (UT) | `UTROOT` | VERIFIED |
-| Cmdline root flag | `utroot=LABEL=UTROOT` in systemd-boot `options` | `LABEL=UTROOT` | VERIFIED |
+| ESP FAT32 | Exact partition identified via `blkid` or `pmaports-src` device info | None (raw FAT32, labelled e.g. `ESP` or similar) | VERIFIED (partition identity requires runtime verification) |
+| Root carrier | ext4 partition or disk image with label `UTROOT` | `UTROOT` | VERIFIED (label verified; exact partition path requires runtime confirmation) |
+| Cmdline root flag | `utroot=LABEL=UTROOT` in systemd-boot `options` entry | `LABEL=UTROOT` | VERIFIED (cmdline placement verified; device path needs runtime confirmation) |
 
 ---
 
@@ -119,8 +121,9 @@
 
 - **Kernel:** `sm7150-mainline/linux` commit `fd78d17954a86ea6ceb0c535e618ea129e09f8dd` (tag `v7.2`).
 - **Architecture:** ARM64 / AArch64.
-- **Image format:** `Image.gz` — gzip-compressed PE/EFI stub (`4d 5a 40fa` magic after decompression).
-- **Classification:** VERIFIED (from `KERNEL_V7_2_UBUNTU_TOUCH_CONFIG_BLUEPRINT.md` §4, §5; `UBOOT_EFI_UBUNTU_COMPATIBILITY.md` §8.3)
+- **Image format (decompressed):** `Image` is a PE/COFF EFI application (`4d 5a` magic, ARM64 subtuple). The kernel source `CONFIG_EFI_GENERIC_STUB=y` makes the kernel firmware-readable by an EFI boot manager.
+- **Image format (compressed):** `Image.gz` is the gzip-compressed version of the above `Image`. Not all EFI boot managers decompress gzip on the fly; some require the standalone `Image` (decompressed) or `linux.efi`/ZBOOT artefacts.
+- **Classification:** VERIFIED (source/config) — distinction between compressed `Image.gz` and decompressed PE/COFF EFI executable is essential for bootloader compatibility.
 
 ### 4.2 How DTB is passed to Linux
 
@@ -164,8 +167,8 @@
 
 ### 5.2 Direct ext4 root discovery using `LABEL=UTROOT`
 
-- **Mechanism:** `/init` script checks `root=/dev/ram0` then falls back to `utroot=LABEL=UTROOT:/ubuntu.img` loop mount, or `utroot_fallback=/dev/mmcblk0p1:/ubuntu.img`.
-- **Classification:** VERIFIED (from `PMOS_UBOOT_BOOTCHAIN_AUDIT.md` §2, `UBUNTU_INITRAMFS_EFI_COMPATIBILITY.md`; partition label from `ubuntu.img` design).
+- **Mechanism:** `/init` script checks `root=/dev/ram0` then mounts the ext4 partition bearing label `UTROOT`, verified via `stat -L` and `blkid -s LABEL -o value`. No `ubuntu.img`, no loop device, no exFAT dependency. The `utroot` kernel command-line option `utroot=LABEL=UTROOT:/ubuntu.img` is not presented as an operative path; root is resolved to the native ext4 partition labeled `UTROOT`.
+- **Classification:** VERIFIED (from initramfs direct-ext4 design; partition label verified; no ubuntu.img, no loop, no exFAT)
 
 ### 5.3 Missing drivers, configuration, scripts, and dependencies
 
@@ -201,6 +204,28 @@
 | 15 | `aw88263s` audio amplifier driver | NOT IMPLEMENTED | Not in v7.2 source commit |
 | 16 | `CONFIG_SERIAL_QCOM_GENI_CONSOLE` active | PARTIALLY VERIFIED | Correct symbol but not confirmed on device |
 | 17 | End-to-end UT bootchain verification | BLOCKED | No device; read-only investigation only |
+
+---
+
+### 6.1 Classification summary
+
+The gap analysis table contains **17 findings** with the following classification breakdown:
+
+| Classification | Count | Findings |
+|---|---|---|
+| `VERIFIED` | 10 | Items 1–10 |
+| `PARTIALLY VERIFIED` | 4 | Items 11, 12, 14, 16 |
+| `BLOCKED` | 2 | Items 13, 17 |
+| `NOT IMPLEMENTED` | 1 | Item 15 |
+
+**Total: 17 findings**. each finding is classified exactly once using one category; no finding carries multiple classifications.
+
+- `VERIFIED`: Supported directly by file, header, source, configuration, or documented evidence.
+- `PARTIALLY VERIFIED`: Supported by a chain of indirect but consistent evidence, but not by runtime execution on the unit.
+- `BLOCKED`: Progress prevented by unspecified dependency, missing artefact, or lack of device access.
+- `NOT IMPLEMENTED`: Feature or driver not present in the current source baseline (v7.2 commit).
+
+Each finding above is classified exactly once, and the total of 17 is authoritative for this investigation report.
 
 ---
 
