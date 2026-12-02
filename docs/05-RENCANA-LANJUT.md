@@ -6,8 +6,8 @@ Semua langkah di bawah **tidak memerlukan flash ke perangkat**; Validasi hanya m
 
 - [ ] Unduh artifact CI.
 - [ ] `sha256sum --check SHA256SUMS`.
-- [ ] Cek header boot v2, page 4096, ukuran < 96 MiB untuk `boot.img`.
-- [ ] Cek `u-boot-tauchgang.img` ada dan header ANDROID! (ABL boot image).
+- [ ] Cek payload U-Boot Tauchgang (`u-boot.bin`) ada dan magic U-Boot valid (0x27051956).
+- [ ] Cek `u-boot.bin` ada dan hash cocok (payload U-Boot Tauchgang, berisi U-Boot).
 - [ ] Cek `rootfs-xiaomi-sweet.img` memiliki label `pmOS_root` dan berkas `/sbin/init`.
 - [ ] Cek `esp.img` ada dan berisi file-file EFI system partition.
 - [ ] `manifest.json` sama dengan pin di `configs/pins.env`.
@@ -59,7 +59,7 @@ Urutan yang disarankan setelah boot dasar:
 - Android tetap bisa boot dengan boot stock tanpa perubahan partisi lain.
 - Tidak ada modifikasi permanen pada `system/vendor/product/super/dtbo/vbmeta`.
 - Tidak ada loop mount atau `ubuntu.img` terlibat dalam boot proses.
-- `u-boot-tauchgang.img` terverifikasi sebagai ABL boot image (magic ANDROID!, berisi U-Boot).
+- `u-boot.bin` terverifikasi sebagai payload U-Boot Tauchgang (magic U-Boot 0x27051956, berisi U-Boot).
 - `esp.img` berisi EFI System Partition dengan systemd-boot configuration.
 
 ---
@@ -68,7 +68,7 @@ Urutan yang disarankan setelah boot dasar:
 
 ```
 Xiaomi ABL
-  → memuat u-boot-tauchgang.img (Android boot image v2, berisi U-Boot saja)
+  → memuat u-boot.bin (U-Boot Tauchgang, berisi U-Boot saja)
   
 U-Boot (jika aktif)
   → memindai partisi EFI System Partition (FAT32, esp.img)
@@ -77,7 +77,7 @@ U-Boot (jika aktif)
   → root=LABEL=pmOS_root rootfstype=ext4 rootwait (dari entry loader)
 
 Jika U-Boot tidak aktif:
-  → ABL langsung memproses u-boot-tauchgang.img dan berhenti di sini.
+  → ABL langsung memproses u-boot.bin dan berhenti di sini.
   → Boot lanjutkan manually atau melalui mekanisme bootloader lain.
 
 UT kernel v7.2 (dari vmlinuz.efi)

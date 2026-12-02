@@ -1,7 +1,7 @@
 #!/bin/sh
 # Initramfs direct-ext4 untuk UT 24.04.5 sweet / kernel 7.1.0-sm7150+.
 # Implementasi TAHAP 4B.12 sesuai docs/boot/INITRAMFS_DIRECT_EXT4_DESIGN.md.
-# Root: LABEL=UTROOT pada partisi ext4. Tanpa ubuntu.img, loop, exFAT, fsck.
+# Root: LABEL=pmOS_root pada partisi ext4. Tanpa ubuntu.img, loop, exFAT, fsck.
 
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 
@@ -433,7 +433,7 @@ blkid_value() {
     return 1
 }
 
-# Cetak semua path yang dilaporkan blkid dengan LABEL=UTROOT.
+# Cetak semua path yang dilaporkan blkid dengan LABEL=pmOS_root.
 # return: 0 = ada, 1 = tidak ada, 4 = blkid error operasional
 list_label_devices() {
     ll_raw=$(probe_blkid)

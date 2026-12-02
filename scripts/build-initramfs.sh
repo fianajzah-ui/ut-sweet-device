@@ -19,7 +19,7 @@ for applet in sh losetup mount umount switch_root echo cat mkdir sleep stat ls t
 done
 
 # Ubuntu busybox-static tidak menyertakan applet blkid. init memakai blkid
-# untuk LABEL=UTROOT, jadi sertakan blkid util-linux beserta loader/libc-nya.
+# untuk LABEL=pmOS_root, jadi sertakan blkid util-linux beserta loader/libc-nya.
 cp -a "$ROOTFS_DIR/sbin/blkid" "$INITRAMFS_DIR/sbin/blkid"
 cp -a "$ROOTFS_DIR/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1" \
     "$INITRAMFS_DIR/lib/ld-linux-aarch64.so.1"

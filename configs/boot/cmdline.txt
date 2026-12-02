@@ -1,1 +1,1 @@
-console=tty0 rw root=LABEL=pmOS_root rootfstype=ext4 rootwait loop.max_part=0 androidboot.hardware=qcom androidboot.device=sweet
+console=tty0 rw root=LABEL=pmOS_root rootfstype=ext4 rootwait androidboot.hardware=qcom androidboot.device=sweet

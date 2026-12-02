@@ -2,13 +2,13 @@
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 
+ARTIFACT_DIR="${ARTIFACT_DIR:-$OUT_DIR}"
 cd "$ARTIFACT_DIR"
 
 echo "=== Verifikasi Artifact New-Generation ==="
 
-# Check semua artifact wajib ada
 required=(
-    u-boot-tauchgang.img
+    u-boot.bin
     Image.gz
     initramfs.cpio.gz
     dtbs/qcom/sm7150-xiaomi-sweet.dtb
@@ -16,15 +16,19 @@ required=(
     manifest.json
     SHA256SUMS
     vmlinuz.efi
+    esp.img
 )
 
 missing=0
 for f in "${required[@]}"; do
-    [ -f "$f" ] || { echo "artifact hilang: $f" >&2; missing=1; }
+    if [ ! -f "$f" ]; then
+        echo "artifact hilang: $f" >&2
+        missing=1
+    fi
 done
 
 if [ "$missing" -eq 1 ]; then
-    echo "BENARANya: beberapa artifact wajib tidak ada" >&2
+    echo "BENARANYa: beberapa artifact wajib tidak ada" >&2
     exit 1
 fi
 
@@ -39,78 +43,89 @@ fi
 
 # Validasi rootfs image: cek label ext4 dan ada /sbin/init
 echo "--- Memvalidasi rootfs-image ---"
-if [ -f rootfs-xiaomi-sweet.img ]; then
-    size=$(stat -c %s rootfs-xiaomi-sweet.img)
-    echo "rootfs-xiaomi-sweet.img size: $size bytes"
-    
-    # Cek label menggunakan blkid jika available
-    label=$(blkid -s LABEL -o value pmOS_root 2>/dev/null || echo "blkid_not_available")
-    if [ "$label" = "/dev/loop0" ] 2>/dev/null || [ -n "$label" ]; then
-        echo "Rootfs label pmOS_root: $label (terverifikasi)"
-    else
-        echo "Rootfs label: $label (blkid tidak tersedia di lingkungan ini, butikan label dalam manifest)"
-    fi
-    
-    # Cek file /sbin/init dalam image dengan loop device simulasi
-    # (di Termux ini dibatasi, tapi kita validasi struktur)
-    if [ "$size" -gt 1048576 ]; then
-        echo "rootfs image size: VALID ( > 1MB)"
-    else
-        echo "rootfs image size: PERINGATAN ( <= 1MB, kemungkinan kurang)" >&2
-    fi
+ROOTFS_IMG="$ARTIFACT_DIR/rootfs-xiaomi-sweet.img"
+size=$(stat -c %s "$ROOTFS_IMG")
+echo "rootfs-xiaomi-sweet.img size: $size bytes"
+
+label=""
+if command -v blkid >/dev/null 2>&1; then
+    label=$(blkid -s LABEL -o value "$ROOTFS_IMG" 2>/dev/null || true)
+fi
+if [ -z "$label" ]; then
+    label=$(debugfs -R "stats" "$ROOTFS_IMG" 2>/dev/null | awk -F': *' '/Filesystem volume name/ {print $2}' || true)
+fi
+if [ "$label" != "pmOS_root" ]; then
+    echo "Rootfs label SALAH/tidak terverifikasi: '${label:-<kosong>}' (harus pmOS_root)" >&2
+    exit 1
+fi
+echo "Rootfs label pmOS_root: VALID"
+
+if debugfs -R "stat /sbin/init" "$ROOTFS_IMG" >/dev/null 2>&1; then
+    echo "rootfs /sbin/init: VALID"
 else
-    echo "rootfs-xiaomi-sweet.img tidak ditemukan" >&2
+    echo "rootfs /sbin/init: TIDAK DITEMUKAN" >&2
     exit 1
 fi
 
-# Validasi u-boot-tauchgang.img: cek magic ANDROID!
-echo "--- Memvalidasi u-boot-tauchgang.img ---"
-if [ -f u-boot-tauchgang.img ]; then
-    header=$(xxd -l 8 u-boot-tauchgang.img 2>/dev/null | head -1)
-    echo "u-boot-tauchgang.img header: $header"
-    if echo "$header" | grep -q "ANDROID"; then
-        echo "u-boot-tauchgang.img magic: ANDROID! (VALID)"
-    else
-        echo "u-boot-tauchgang.img magic: TIDAK ANDROID! (PERINGATAN)" >&2
-    fi
+if [ "$size" -gt 1048576 ]; then
+    echo "rootfs image size: VALID ( > 1MB)"
 else
-    echo "u-boot-tauchgang.img tidak ditemukan" >&2
-    exit 1
+    echo "rootfs image size: PERINGATAN ( <= 1MB, kemungkinan kurang)" >&2
 fi
 
-# Validasi vmlinuz.efi: cek ukuran dan eksistensi
+# Validasi u-boot.bin: magic image U-Boot (0x27051956, little-endian bytes 56 19 05 27)
+echo "--- Memvalidasi u-boot.bin ---"
+UBOOT_IMG="$ARTIFACT_DIR/u-boot.bin"
+uboot_magic=$(head -c 4 "$UBOOT_IMG" | od -An -tx1 | tr -d ' \n')
+if [ "$uboot_magic" != "56190527" ]; then
+    echo "u-boot.bin magic U-Boot SALAH: ${uboot_magic:-<kosong>} (harus 56190527 = 0x27051956)" >&2
+    exit 1
+fi
+echo "u-boot.bin magic U-Boot: VALID (0x27051956)"
+
+# Validasi vmlinuz.efi: harus berupa EFI executable untuk ARM64
 echo "--- Memvalidasi vmlinuz.efi ---"
-if [ -f vmlinuz.efi ]; then
-    size=$(stat -c %s vmlinuz.efi)
-    echo "vmlinuz.efi size: $size bytes"
-    if [ "$size" -gt 1048576 ]; then
-        echo "vmlinuz.efi size: VALID ( > 1MB)"
-    else
-        echo "vmlinuz.efi size: PERINGATAN ( <= 1MB)" >&2
-    fi
-else
-    echo "vmlinuz.efi tidak ditemukan" >&2
+VMLINUZ_EFI="$ARTIFACT_DIR/vmlinuz.efi"
+vmlinuz_size=$(stat -c %s "$VMLINUZ_EFI")
+vmlinuz_info=$(file "$VMLINUZ_EFI")
+echo "vmlinuz.efi size: $vmlinuz_size bytes"
+echo "vmlinuz.efi type: $vmlinuz_info"
+if ! echo "$vmlinuz_info" | grep -qi 'EFI'; then
+    echo "vmlinuz.efi bukan file EFI executable" >&2
+    exit 1
+fi
+if ! echo "$vmlinuz_info" | grep -qi 'aarch64'; then
+    echo "vmlinuz.efi bukan EFI executable ARM64" >&2
     exit 1
 fi
 
 # Validasi dtb: cek eksistensi dan ukuran
 echo "--- Memvalidasi DTB ---"
-if [ -f dtbs/qcom/sm7150-xiaomi-sweet.dtb ]; then
-    dtb_size=$(stat -c %s dtbs/qcom/sm7150-xiaomi-sweet.dtb)
-    echo "DTB size: $dtb_size bytes (VALID)"
-else
-    echo "DTB tidak ditemukan" >&2
+DTB="$ARTIFACT_DIR/dtbs/qcom/sm7150-xiaomi-sweet.dtb"
+dtb_size=$(stat -c %s "$DTB")
+dtb_info=$(file "$DTB")
+echo "DTB size: $dtb_size bytes"
+echo "DTB type: $dtb_info"
+if ! echo "$dtb_info" | grep -qi 'Device Tree Blob'; then
+    echo "DTB bukan device tree blob" >&2
     exit 1
 fi
 
-# Validasi initramfs.cpio.gz: cek ukuran
+# Validasi initramfs.cpio.gz: cek integritas gzip dan ukuran
 echo "--- Memvalidasi initramfs.cpio.gz ---"
-if [ -f initramfs.cpio.gz ]; then
-    cpio_size=$(stat -c %s initramfs.cpio.gz)
-    echo "initramfs.cpio.gz size: $cio_size bytes (VALID)"
+gzip -t "$ARTIFACT_DIR/initramfs.cpio.gz"
+cpio_size=$(stat -c %s "$ARTIFACT_DIR/initramfs.cpio.gz")
+echo "initramfs.cpio.gz size: $cpio_size bytes (VALID)"
+
+# Validasi ESP image: cek eksistensi dan ukuran
+echo "--- Memvalidasi ESP image ---"
+ESP_IMG="$ARTIFACT_DIR/esp.img"
+esp_size=$(stat -c %s "$ESP_IMG")
+echo "esp.img size: $esp_size bytes"
+if [ "$esp_size" -gt 1048576 ]; then
+    echo "esp.img size: VALID ( > 1MB)"
 else
-    echo "initramfs.cpio.gz tidak ditemukan" >&2
-    exit 1
+    echo "esp.img size: PERINGATAN ( <= 1MB, ukuran ESP minimum ~64MB)" >&2
 fi
 
 echo ""

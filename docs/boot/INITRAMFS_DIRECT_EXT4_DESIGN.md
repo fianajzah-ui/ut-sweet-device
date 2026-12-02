@@ -430,7 +430,7 @@ configs/pins.env:4  KERNEL_COMMIT="641573a636580b92a2bb293440d5affb2301e8cb"
 scripts/env.sh:15   KERNEL_VERSION="${KERNEL_VERSION:-6.13.4}"
 scripts/build-rootfs.sh:136  komentar firmware DTS v6.13.4
 configs/firmware/sweet-firmware.txt  path qcom/sm7150/sweet
-scripts/build-all.sh  jalur boot.img + ubuntu.img
+scripts/build-all.sh  jalur u-boot.bin + esp.img + vmlinuz.efi
 ```
 
 ---

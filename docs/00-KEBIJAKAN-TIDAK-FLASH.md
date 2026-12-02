@@ -34,8 +34,8 @@ Semua harus benar sebelum izin flash diminta:
 
 1. `scripts/device-preflight.sh` menunjukkan boot saat ini == backup stock.
 2. `SHA256SUMS` artifact lolos.
-3. `boot.img` ukurannya < 100663296 byte.
-4. `ubuntu.img` sudah tersedia di filesystem target yang bisa dibaca initramfs.
+3. `u-boot.bin` (payload U-Boot Tauchgang) ada dan magic U-Boot valid (0x27051956).
+4. `esp.img` (EFI System Partition FAT32) dan `vmlinuz.efi` (ARM64 EFI) terbentuk dengan benar.
 5. Rencana pemulihan: OrangeFox + `boot_sweet.img` masih utuh.
 6. User mengatakan secara eksplisit: **boleh flash sekarang**.
 

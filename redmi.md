@@ -19,11 +19,11 @@ repository's scripts and workflows:
    — The bootloader built into the device's immutable boot ROM.
    — Loads the first-stage boot image via fastboot.
 
-2. U-Boot Tauchgang (u-boot-tauchgang.img)
+2. U-Boot Tauchgang (u-boot.bin)
    — Built from: https://github.com/sm7150-mainline/u-boot.git, branch "tauchgang", pin "f8c04469e8284aa2f1691a30aa3b7dc59fa0b8cd"
-   — Package: Android boot image v2 (header + u-boot.bin), created with `mkimage -A arm -T script -C none -a 0 -e 0 -n "U-Boot Tauchgang sweet" -d u-boot.bin u-boot-tauchgang.img`
-   — This image contains U-Boot only. It does NOT contain the Linux kernel.
-   — ABL loads this image using `fastboot boot u-boot-tauchgang.img`.
+   — Config: `mocha_defconfig` (upstream Xiaomi Mocha / Redmi Note 10 Pro sweet)
+   — Payload: `u-boot.bin` (contains U-Boot only). It does NOT contain the Linux kernel.
+   — ABL loads this U-Boot payload; the repository does not fabricate an Android boot image.
    — ABL does NOT load a Linux kernel directly.
 
 3. EFI System Partition (esp.img)
@@ -39,7 +39,7 @@ repository's scripts and workflows:
        options root=LABEL=pmOS_root rootfstype=ext4 rootwait
    — ABL does not require the ESP; the ESP is used by systemd-boot after U-Boot
      (or by a EFI-capable bootmanager). The ESP layout is the new-generation
-     reference; ABL only loads `u-boot-tauchgang.img`.
+     reference; ABL only loads `u-boot.bin`.
 
 4. systemd-boot (EFI boot manager)
    — Installed in the FAT32 ESP (`esp.img`).
@@ -74,15 +74,15 @@ repository's scripts and workflows:
 
 | Component | Old (removed) | New (active) |
 |---|---|---|
-| ABL boot image | `boot.img` containing Linux kernel + initramfs + DTB | `u-boot-tauchgang.img` containing U-Boot only |
+| U-Boot payload | `boot.img` containing Linux kernel + initramfs + DTB | `u-boot.bin` containing U-Boot only |
 | Root filesystem label | `UTROOT` | `pmOS_root` |
 | Root discovery | `root=LABEL=UTROOT`, `/dev/mmcblk0p2` fallbacks, `loop.max_part=0`, `ubuntu.img` loop mount | `root=LABEL=pmOS_root rootfstype=ext4 rootwait`, `blkid -s LABEL -o value pmOS_root` |
 | Rootfs image | `ubuntu.img` (ext4, loop-mounted) | `rootfs-xiaomi-sweet.img` (ext4, label pmOS_root, native) |
 | Filesystem format | `mke2fs -L UTROOT` / loop mount | `mke2fs -L pmOS_root` / native partition |
 | EFI partition | Not / differently specified | `esp.img`, FAT32, systemd-boot, vmlinuz.efi, initramfs.cpio.gz, DTB |
-| Boot pipeline | `ABL → boot.img (Linux direct) → initramfs → rootfs` | `ABL → u-boot-tauchgang.img → (optional) ESP → systemd-boot → kernel → rootfs` |
+| Boot pipeline | `ABL → boot.img (Linux direct) → initramfs → rootfs` | `ABL → u-boot.bin (U-Boot Tauchgang) → esp.img (systemd-boot) → kernel → rootfs` |
 | `ROOTFS_MODE` | `microsd` / `image` selectable | Removed entirely; single path: ext4 on internal userdata |
-| Workflow artifacts | `boot.img`, `ubuntu.img`, `ROOTFS_MODE` conditional | `u-boot-tauchgang.img`, `rootfs-xiaomi-sweet.img`, `esp.img`, `vmlinuz.efi`, `manifest.json`, `SHA256SUMS` |
+| Workflow artifacts | `boot.img`, `ubuntu.img`, `ROOTFS_MODE` conditional | `u-boot.bin`, `rootfs-xiaomi-sweet.img`, `esp.img`, `vmlinuz.efi`, `manifest.json`, `SHA256SUMS` |
 
 ---
 
@@ -127,8 +127,8 @@ The following are explicitly **not** active paths in this repository:
 - `ROOTFS_MODE=microsd` — removed from `scripts/build-all.sh`, `.github/workflows/build-mainline.yml`, `scripts/verify-artifacts.sh`
 - `ubuntu.img` loop mount — removed from all scripts and workflows
 - `LABEL=UTROOT` — replaced by `LABEL=pmOS_root` in cmdline, build-rootfs.sh, initramfs init
-- `make_bootimg.py` packaging Linux kernel directly for ABL — replaced by U-Boot Tauchgang packaging
-- `direct-Android boot.img` as final boot artifact — replaced by `u-boot-tauchgang.img` + `esp.img` + `boot.img` (kernel build output)
+- `scripts/make_bootimg.py` (Android boot image generator with `ANDROID!` magic) — removed entirely; replaced by U-Boot Tauchgang payload (`u-boot.bin`) + ESP/systemd-boot flow
+- `direct-Android boot.img` as final boot artifact — replaced by `u-boot.bin` + `esp.img` + kernel EFI payload (`vmlinuz.efi`)
 - `microSD` as root filesystem — design decision No. 1, removed
 - `ROOTFS_MODE` selectable modes — removed entirely
 
@@ -155,7 +155,7 @@ All obsolete documentation files have been deleted (18 total, see
 | `.github/workflows/build-mainline.yml` | GitHub Actions: U-Boot build + ESP generation + artifact upload |
 | `configs/boot/cmdline.txt` | `console=tty0 rw root=LABEL=pmOS_root rootfstype=ext4 rootwait ...` |
 | `out/rootfs-xiaomi-sweet.img` | Rootfs ext4, label pmOS_root (build output) |
-| `out/u-boot-tauchgang.img` | U-Boot Tauchgang ABL boot image (build output) |
+| `out/u-boot.bin` | U-Boot Tauchgang payload (build output) |
 | `out/esp.img` | EFI System Partition FAT32 with systemd-boot (build output) |
 | `out/vmlinuz.efi` | UT kernel EFI image (build output) |
 
@@ -170,7 +170,7 @@ before any flashing requires:
 
 1. `scripts/device-preflight.sh` shows current boot == backup stock.
 2. `SHA256SUMS` artifact verification passes.
-3. All critical artifacts (`u-boot-tauchgang.img`, `rootfs-xiaomi-sweet.img`,
+3. All critical artifacts (`u-boot.bin`, `rootfs-xiaomi-sweet.img`,
    `esp.img`, `vmlinuz.efi`) exist and have correct hashes.
 4. `rootfs` label `pmOS_root` verified via `blkid`.
 5. User explicitly approves: **boleh flash sekarang**.
@@ -185,8 +185,8 @@ before any flashing requires:
 # 1. Verify all hashes
 sha256sum --check SHA256SUMS
 
-# 2. Check u-boot-tauchgang.img magic (should be ANDROID!)
-xxd -l 8 u-boot-tauchgang.img
+# 2. Check u-boot.bin magic (should be U-Boot 0x27051956)
+xxd -l 4 u-boot.bin
 
 # 3. Check rootfs label (needs root/sudo)
 sudo blkid -s LABEL -o value pmOS_root

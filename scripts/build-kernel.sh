@@ -199,7 +199,7 @@ PY
 # Ringkasan hash modul dari build yang sama, dipakai manifest.
 (cd "$ARTIFACT_DIR" && find modules -type f -print0 | sort -z | xargs -0 sha256sum) > "$ARTIFACT_DIR/modules.sha256"
 
-# Payload boot.img final: gzip deterministik dari Image mentah v7.2.
+# Payload kernel final: gzip deterministik dari Image mentah v7.2.
 gzip -9 -n -c "$IMAGE" > "$ARTIFACT_DIR/Image.gz"
 img_sha=$(sha256sum "$IMAGE" | awk '{print $1}')
 gz_sha=$(sha256sum "$ARTIFACT_DIR/Image.gz" | awk '{print $1}')

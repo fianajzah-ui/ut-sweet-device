@@ -19,7 +19,7 @@ The verified boot chain for SM7150 follows this sequence:
 
 ```
 Xiaomi ABL
-→ U-Boot Tauchgang (u-boot-tauchgang.img, Android boot image v2, contains U-Boot only)
+→ U-Boot Tauchgang (u-boot.bin, U-Boot Tauchgang payload; ABL loads this U-Boot)
 → EFI System Partition (esp.img, FAT32, systemd-boot + vmlinuz.efi + initramfs.cpio.gz + DTB)
 → systemd-boot loader entry (booting kernel with root=LABEL=pmOS_root rootfstype=ext4 rootwait)
 → UT kernel v7.2 (vmlinuz.efi, EFI stub) + sweet DTB + UT initramfs
@@ -28,14 +28,15 @@ Xiaomi ABL
 
 **Key distinctions:**
 
-- **ABL loading U-Boot**: The `u-boot-tauchgang.img` is the Android boot image v2
-  packed via `mkimage` containing U-Boot binary. This is the image ABL loads
-  via `fastboot boot`. It contains U-Boot only, **not** the Linux kernel.
+- **ABL loading U-Boot**: The repository builds the U-Boot Tauchgang payload
+  (`u-boot.bin`) from the pinned upstream source. The ABL (Xiaomi, proprietary)
+  is responsible for loading this U-Boot Tauchgang payload. The repository does
+  not fabricate an Android boot image; the payload contains U-Boot only, **not**
+  the Linux kernel.
 
-- **U-Boot locating EFI**: U-Boot (via `tauchgang` branch) discovers the EFI
+- **U-Boot locating EFI**: U-Boot (via the `tauchgang` branch) discovers the EFI
   System Partition (FAT32) and can launch systemd-boot loader entries. The ESP
-  (`esp.img`) contains the boot files, but ABL does not require it — ABL only
-  loads `u-boot-tauchgang.img`.
+  (`esp.img`) contains the boot files; the ABL only loads `u-boot.bin`.
 
 - **systemd-boot loading kernel**: systemd-boot (EFI boot manager) loads `vmlinuz.efi`
   (kernel EFI image with stub), `initramfs.cpio.gz` (initrd), and
@@ -92,8 +93,7 @@ The following SHA-256 values are produced by the current workflow build:
 | `sm7150-xiaomi-sweet.dtb` | verified per-run in `manifest.json` |
 | `initramfs.cpio.gz` | verified per-run in `manifest.json` |
 | `rootfs-xiaomi-sweet.img` | verified per-run in `manifest.json`, label=pmOS_root |
-| `u-boot-tauchgang.img` | verified per-run in `manifest.json`, magic ANDROID! |
-| `boot.img` | verified per-run in `manifest.json` |
+| `u-boot.bin` | verified per-run in `manifest.json`, magic 0x27051956 (U-Boot) |
 | `esp.img` | verified per-run in `manifest.json`, FAT32 with EFI files |
 
 Every run binds its own hashes in that run's `manifest.json` and `SHA256SUMS`;
@@ -103,13 +103,13 @@ those per-run values are authoritative.
 
 | Area | Status | Note |
 |---|---|---|
-| New-generation bootchain (4D.1) | **PASS** | Stage 4D.1; workflow run; U-Boot→ESP→systemd-boot→kernel verified |
+| New-generation bootchain (4D.1) | **HOST-SIDE ARTIFACTS CONSISTENT** | Stage 4D.1; workflow run; U-Boot→ESP→systemd-boot→kernel artifacts verified (host-side only, no device boot test) |
 | Kernel artifact audit (4D.2) | NOT STARTED | Planned independent audit of the kernel outputs |
 | Rootfs (4D.3) | NOT READY | Rootfs label pmOS_root verified; modules/firmware/DTB integration pending |
 | CPIO / initramfs | NOT READY | Initramfs rebuilt for v7.2 artifacts with LABEL_WANTED=pmOS_root |
 | Kernel cmdline | UPDATED | `root=LABEL=pmOS_root rootfstype=ext4 rootwait` (was `root=LABEL=UTROOT`) |
 | Firmware integration | NOT DONE | v7.2 DTS firmware prefix requires rootfs-side work |
-| `u-boot-tauchgang.img` | REBUILT | New artifact: U-Boot Tauchgang Android boot image v2 for ABL |
+| `u-boot.bin` | REBUILT | New artifact: U-Boot Tauchgang payload (`u-boot.bin`) for ABL |
 | `esp.img` | NEW | EFI System Partition FAT32 with systemd-boot |
 | `rootfs-xiaomi-sweet.img` | REBUILT | Label pmOS_root instead of UTROOT, ext4 directly on userdata |
 | QEMU validation | NOT RUN | No emulation boot has been performed |
@@ -123,7 +123,7 @@ those per-run values are authoritative.
 2. **4D.3 — Rootfs preparation:** prepare a rootfs that matches the v7.2
    kernel, including modules, firmware, DTB and `pmOS_root` label.
 3. **4D.4 — Boot integration:** integrate cmdline, initramfs/CPIO and
-   `u-boot-tauchgang.img`/`esp.img` with the audited kernel artifacts.
+   `u-boot.bin`/`esp.img` with the audited kernel artifacts.
 4. **4D.5 — Boot validation:** validate the integrated image in a safe,
    non-destructive environment before any device interaction.
 5. **4D.6 — Hardware bring-up:** only after explicit approval and a
@@ -154,8 +154,8 @@ is artifact-only and contains no flashing step.
 4. Check critical artifacts:
 
    ```sh
-   # Verify u-boot-tauchgang.img (ABL boot image)
-   xxd -l 8 u-boot-tauchgang.img  # should show ANDROID! magic
+   # Verify u-boot.bin (U-Boot Tauchgang payload; magic 0x27051956)
+   xxd -l 4 u-boot.bin  # should show U-Boot magic (0x27051956)
    
    # Verify rootfs label
    sudo blkid -s LABEL -o value pmOS_root  # should return device node
@@ -171,7 +171,7 @@ is artifact-only and contains no flashing step.
 The old bootchain (`ABL → boot.img (Linux kernel direct) → initramfs → rootfs`)
 has been **removed** from this repository. All documentation, scripts, and
 workflows have been corrected to the new generation:
-`ABL → u-boot-tauchgang.img → esp.img (systemd-boot) → kernel → rootfs`.
+`ABL → u-boot.bin (U-Boot Tauchgang) → esp.img (systemd-boot) → kernel → rootfs`.
 
 The following are no longer active paths in this repository:
 

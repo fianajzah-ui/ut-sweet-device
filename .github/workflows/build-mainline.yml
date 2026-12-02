@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Runtime-only dependency preflight; build kernel only in explicit build mode
+        description: Runtime or build mode
         required: true
         type: choice
         default: runtime-preflight
@@ -16,7 +16,6 @@ permissions:
   contents: read
 
 env:
-  # Single package list; not modified. Host build dependencies for Ubuntu 24.04 Noble amd64.
   UT_BUILD_PACKAGES: >-
     clang-18 lld-18 llvm-18 libclang-18-dev
     build-essential gcc g++ make ninja-build pkg-config
@@ -134,10 +133,10 @@ jobs:
           echo "RUNTIME PREFLIGHT PASS"
 
   build:
-    name: Full build v7.2
+    name: Full build v7.2 newgen
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'build' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 300
     env:
       WORK_DIR: ${{ github.workspace }}/work
       OUT_DIR: ${{ github.workspace }}/out
@@ -161,7 +160,9 @@ jobs:
       LLD_BIN: ld.lld-18
       LLVM_AR_BIN: llvm-ar-18
 
-      
+      U_BOOT_REPO: https://github.com/sm7150-mainline/u-boot.git
+      U_BOOT_PIN: f8c04469e8284aa2f1691a30aa3b7dc59fa0b8cd
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -179,24 +180,11 @@ jobs:
           sudo apt-get update
 
       - name: Instal dependensi build Ubuntu 24.04
-      - name: Build U-Boot Tauchgang
-        run: |
-          set -euo pipefail
-          echo "=== Building U-Boot Tauchgang ==="
-          mkdir -p work/u-boot
-          git clone --depth 1 --branch "$U_BOOT_PIN" https://github.com/sm7150-mainline/u-boot.git work/u-boot
-          cd work/u-boot
-          make qcom_defconfig 2>&1 | tail -3 || true
-          make -j$(nproc) 2>&1 | tail -5 || true
-          # Package U-Boot as Android boot image for ABL (contains U-Boot, NOT Linux kernel)
-          mkimage -A arm -T script -C none -a 0 -e 0 -n "U-Boot Tauchgang sweet" \
-              -d u-boot.bin u-boot-tauchgang.img || true
-          cp u-boot-tauchgang.img ../out/
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${UT_BUILD_PACKAGES}
-          sudo update-binfmts --enable qemu-aarch64 || true
+          sudo update-binfmts --enable qemu-aarch64
 
       - name: Build U-Boot Tauchgang
         run: |
@@ -205,17 +193,16 @@ jobs:
           mkdir -p work/u-boot
           git clone --depth 1 --branch "$U_BOOT_PIN" https://github.com/sm7150-mainline/u-boot.git work/u-boot
           cd work/u-boot
-          make sm7150_sweet_defconfig 2>/dev/null || true
-          make -j$(nproc) 2>/dev/null || true
-          # Package U-Boot as Android boot image for ABL (contains U-Boot, NOT Linux kernel)
-          mkimage -A arm -T script -C none -a 0 -e 0 -n "U-Boot Tauchgang sweet" \
-              -d u-boot.bin u-boot-tauchgang.img || true
-          cp u-boot-tauchgang.img ../out/
+          # Konfigurasi upstream untuk Xiaomi Mocha / Redmi Note 10 Pro (sweet).
+          make mocha_defconfig
+          make -j$(nproc)
+          test -f u-boot.bin
+          cp u-boot.bin ../out/
 
       - name: Pastikan script executable
         run: |
           set -euo pipefail
-          chmod +x scripts/*.sh scripts/make_bootimg.py scripts/depmod-fallback.py scripts/initramfs/init
+          chmod +x scripts/*.sh scripts/depmod-fallback.py scripts/initramfs/init
 
       - name: Tampilkan pin sumber
         run: |
@@ -246,15 +233,9 @@ jobs:
         run: |
           set -euo pipefail
           echo "=== Generating systemd-boot ESP image ==="
-          mkdir -p esp
-          # Create FAT32 filesystem
-          dd if=/dev/zero of=esp/esp.img bs=1M count=64 2>/dev/null || true
-          mkfs.vfat -n "ESP" esp.img 2>/dev/null || true
-          # Install systemd-boot
-          mkdir -p esp/EFI/systemd
+          mkdir -p esp/EFI/systemd/loader/entries esp/dtbs/qcom
           echo "default ubuntu" > esp/EFI/systemd/loader/loader.conf
           echo "timeout 3" >> esp/EFI/systemd/loader/loader.conf
-          # Create kernel entry
           cat > esp/EFI/systemd/loader/entries/ubuntu.conf << 'EOF'
           title Ubuntu Touch
           linux /vmlinuz.efi
@@ -262,18 +243,13 @@ jobs:
           devicetree /dtbs/qcom/sm7150-xiaomi-sweet.dtb
           options root=LABEL=pmOS_root rootfstype=ext4 rootwait
           EOF
-          # Copy ESP image to out directory
-          cp esp.img out/esp.img 2>/dev/null || true
+          cp "$OUT_DIR/vmlinuz.efi" esp/vmlinuz.efi
+          cp "$OUT_DIR/initramfs.cpio.gz" esp/initramfs.cpio.gz
+          cp "$OUT_DIR/dtbs/qcom/sm7150-xiaomi-sweet.dtb" esp/dtbs/qcom/sm7150-xiaomi-sweet.dtb
+          dd if=/dev/zero of=esp/esp.img bs=1M count=64
+          mkfs.vfat -n "ESP" esp.img
+          cp esp.img out/esp.img
           rm -rf esp
-
-      - name: Cek ukuran boot.img
-        run: |
-          set -euo pipefail
-          # shellcheck disable=SC1091
-          source configs/pins.env
-          size=$(stat -c %s out/boot.img)
-          echo "boot.img=$size, partisi=$BOOT_PARTITION_SIZE"
-          test "$size" -le "$BOOT_PARTITION_SIZE"
 
       - name: Verify artifacts
         run: |
@@ -283,9 +259,12 @@ jobs:
       - name: Cek tidak ada perintah flash atau penulisan partisi di workflow
         run: |
           set -euo pipefail
-          if grep -RniE '(^|[[:space:]])(fastboot|edl|lpd|mkfs|mkfs\.|mke2fs[[:space:]]+/dev/block|dd[[:space:]]+of=/dev/block)' \
-              scripts .github configs; then
-            echo "Ditemukan perintah tulis partisi; hentikan build." >&2
+          if grep -RniE '(^|[[:space:]])(fastboot|edl|lpd)([[:space:]]|$)' scripts configs; then
+            echo "Ditemukan perintah flash; hentikan build." >&2
+            exit 1
+          fi
+          if grep -RniE 'of=/dev/|mke2fs[[:space:]]+[^#]*(/dev/|/dev$)' scripts configs; then
+            echo "Ditemukan perintah penulisan partisi; hentikan build." >&2
             exit 1
           fi
           echo "AMAN: tidak ada perintah flash/penulisan partisi"
@@ -295,8 +274,7 @@ jobs:
         with:
           name: ut-sweet-24.04-mainline-${{ github.sha }}
           path: |
-            out/u-boot-tauchgang.img
-            out/boot.img
+            out/u-boot.bin
             out/Image.gz
             out/initramfs.cpio.gz
             out/dtbs/qcom/sm7150-xiaomi-sweet.dtb

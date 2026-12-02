@@ -50,11 +50,11 @@ setelah diverifikasi, lalu commit.
 6. `scripts/build-initramfs.sh` — busybox-static dari rootfs + `/init`, LABEL_WANTED=pmOS_root.
 7. Build U-Boot Tauchgang (`.github/workflows/build-mainline.yml` step):
    - clone u-boot dari `https://github.com/sm7150-mainline/u-boot.git` branch `tauchgang` pin `f8c04469e8284aa2f1691a30aa3b7dc59fa0b8cd`,
-   - build sm7150_sweet_defconfig,
-   - package U-Boot sebagai Android boot image v2 untuk ABL (`u-boot-tauchgang.img`, berisi U-Boot saja, bukan kernel Linux).
+   - build `mocha_defconfig` (upstream Xiaomi Mocha / Redmi Note 10 Pro sweet),
+   - copy `u-boot.bin` (payload U-Boot Tauchgang; berisi U-Boot saja, bukan kernel Linux).
 8. `scripts/build-all.sh` — generate semua artifact new-generation:
-   - `u-boot-tauchgang.img` (ABL boot image, U-Boot only)
-   - `boot.img` (Android boot image v2 dari build-kernel, berisi kernel + initramfs + DTB untuk ABL)
+   - `u-boot.bin` (payload U-Boot Tauchgang, berisi U-Boot saja)
+   - (tidak ada boot.img Android di pipeline aktif; kernel EFI `vmlinuz.efi` dipakai lewat systemd-boot)
    - `Image.gz` (dari kernel build),
    - `initramfs.cpio.gz` (dari initramfs build),
    - `dtbs/qcom/sm7150-xiaomi-sweet.dtb`,
@@ -62,13 +62,13 @@ setelah diverifikasi, lalu commit.
    - `esp.img` (FAT32 EFI System Partition, berisi systemd-boot, vmlinuz.efi, initramfs.cpio.gz, DTB, loader entry),
    - `manifest.json`, `SHA256SUMS`, `kernel-manifest.json`, `vmlinuz.efi`.
 9. `scripts/verify-artifacts.sh` — verifikasi semua artifact wajib ada dan hash cocok, cek label pmOS_root via blkid.
-10. Cek ukuran boot < 96 MiB dan cek tidak ada perintah flash.
+10. Cek tidak ada perintah flash dan verifikasi artifact via `scripts/verify-artifacts.sh`.
 11. Upload artifact.
 
 ## Artifact
 
-- `u-boot-tauchgang.img` — U-Boot Tauchgang packaged as Android boot image v2 for ABL
-- `boot.img` — Android boot image v2 dari kernel build (kernel + initramfs + DTB)
+- `u-boot.bin` — U-Boot Tauchgang payload for ABL (U-Boot only)
+- `vmlinuz.efi` — kernel EFI image (ARM64) for systemd-boot
 - `Image.gz` — kompresi dari Image
 - `initramfs.cpio.gz` — initramfs CPIO archive
 - `dtbs/qcom/sm7150-xiaomi-sweet.dtb` — device tree blob untuk sweet
@@ -109,7 +109,7 @@ sha256sum --check SHA256SUMS
 ```
 
 Cek kritikal:
-- `u-boot-tauchgang.img` ada dan hash cocok (ABL boot image)
+- `u-boot.bin` ada dan hash cocok (payload U-Boot Tauchgang)
 - `rootfs-xiaomi-sweet.img` ada, terformat ext4, dan label-nya `pmOS_root`
 - `esp.img` ada dan berisi file systemd-boot
 - `vmlinuz.efi` ada dan berukuran valid
@@ -117,6 +117,6 @@ Cek kritikal:
 
 ---
 
-**Catatan Penting**: `boot.img` di artifact baru ini adalah output dari `scripts/build-kernel.sh`, bukan output dari `scripts/make_bootimg.py` dengan kernel userspace. `make_bootimg.py` masih tersedia namun hanya digunakan jika diperlukan untuk pengembangan khusus; pipeline build utama menggunakan `boot.img` dari kernel build yang sudah benar diintegrasikan dengan initramfs dan DTB.
+**Catatan Penting**: tidak ada Android boot image (`boot.img`) di pipeline aktif baru. Kernel EFI payload (`vmlinuz.efi`) dari `scripts/build-kernel.sh` dipakai lewat systemd-boot di ESP. `scripts/make_bootimg.py` (pembuat boot.img Android) telah dihapus dari repository.
 
-**Catatan Penting 2**: `esp.img` adalah output baru dari langkah Generate systemd-boot ESP image di workflow. Ini adalah partisi EFI FAT32 yang berisi systemd-boot dan file boot Linux. ABL tidak memakainya; ia hanya memakau `u-boot-tauchgang.img`. Sistem boot lengkap membutuhkan keduanya: ABL memuat U-Boot, lalu U-Boot (atau otomatisme) memuat EFI boot environment.
+**Catatan Penting 2**: `esp.img` adalah output baru dari langkah Generate systemd-boot ESP image di workflow. Ini adalah partisi EFI FAT32 yang berisi systemd-boot dan file boot Linux. ABL tidak memakainya; ia hanya memuat `u-boot.bin`. Sistem boot lengkap membutuhkan keduanya: ABL memuat U-Boot, lalu U-Boot (atau otomatisme) memuat EFI boot environment.
