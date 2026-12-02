@@ -6,8 +6,6 @@ source "$(dirname "$0")/env.sh"
 mkdir -p "$WORK_DIR" "$ARTIFACT_DIR"
 
 FETCH_KERNEL="${FETCH_KERNEL:-1}"
-ROOTFS_MODE="image"
-export ROOTFS_MODE
 
 # FETCH_KERNEL=0: pakai kernel v7.2 pinned yang sudah ada; jangan git fetch.
 if [ "$FETCH_KERNEL" = 1 ]; then
@@ -50,7 +48,6 @@ fi
 python3 - "$ROOT_DIR" "$ARTIFACT_DIR" <<'PY'
 import hashlib, json, os, sys
 root, out = sys.argv[1], sys.argv[2]
-rootfs_mode = os.environ.get("ROOTFS_MODE", "image")
 files = ["boot.img", "Image.gz", "initramfs.cpio.gz",
          "dtbs/qcom/sm7150-xiaomi-sweet.dtb"]
 files.append("rootfs-xiaomi-sweet.img")
@@ -59,9 +56,7 @@ manifest = {
     "target": "ubuntu-touch-24.04-mainline",
     "kernel_branch": "v7.2",
     "kernel_release": os.environ.get("KERNEL_RELEASE", "7.1.0-sm7150+"),
-    "rootfs_mode": rootfs_mode,
-    "rootfs": {"mode": rootfs_mode,
-               "label": "UTROOT",
+    "rootfs": {"label": "UTROOT",
                "fstype": "ext4",
                "cmdline": "root=LABEL=UTROOT rootfstype=ext4"},
     "kernel": {"repo": os.environ.get("KERNEL_REPO", ""),

@@ -161,9 +161,7 @@ jobs:
       LLD_BIN: ld.lld-18
       LLVM_AR_BIN: llvm-ar-18
 
-      Full build menghasilkan boot.img dan rootfs-xiaomi-sweet.img.
-      ROOTFS_MODE: image
-
+      
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -229,7 +227,7 @@ jobs:
       - name: Verify artifacts
         run: |
           set -euo pipefail
-          ROOTFS_MODE=image ./scripts/verify-artifacts.sh
+          ./scripts/verify-artifacts.sh
 
       - name: Cek tidak ada perintah flash atau penulisan partisi di workflow
         run: |
@@ -250,6 +248,7 @@ jobs:
             out/Image.gz
             out/initramfs.cpio.gz
             out/dtbs/qcom/sm7150-xiaomi-sweet.dtb
+            out/rootfs-xiaomi-sweet.img
             out/manifest.json
             out/SHA256SUMS
             out/kernel-manifest.json
