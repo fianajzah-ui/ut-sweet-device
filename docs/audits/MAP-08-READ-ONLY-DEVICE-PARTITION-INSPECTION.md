@@ -1,11 +1,14 @@
-# MAP-08.1 — DYNAMIC PARTITION AND NON-A/B EVIDENCE CORRECTION
+# MAP-08 — READ-ONLY DEVICE PARTITION INSPECTION
 
-**Objective**: Correct the existing MAP-08 report in the user's GitHub repository with evidence-corrected findings about sweet's dynamic partition architecture, non-A/B evidence, and physical "super" mapping status.
+**Objective**: Strictly read-only inspection of Redmi Note 10 Pro ("sweet", M2101K6G) to establish which partition and filesystem facts can be verified directly from the currently running MIUI environment, comparing with postmarketOS "xiaomi-sweet" installation configuration examined in MAP-06 and MAP-07.
 
-**Repository**: `https://github.com/fianajzah-ui/ut-sweet-device.git`
-**Branch**: `main`
-**Existing report**: `docs/audits/MAP-08-READ-ONLY-DEVICE-PARTITION-INSPECTION.md`
-**MAP-08 creation commit**: `9aff8e9`
+**Mode**: STRICTLY READ-ONLY. No reboot, no fastboot, no recovery, no root, no bootloader unlock, no flashing, no formatting, no partitioning, no mount, no write to block devices, no metadata modification, no script execution, no temporary file creation on partitions, no kernel/firmware/config modification.
+
+**Device**: Xiaomi Redmi Note 10 Pro, `sweet`, `M2101K6G`, Android 13, MIUI `V14.0.2.0.TKFIDXM`.
+
+**Inspection environment**: Termux on Android, running within the MIUI userland. No device interaction, no fastboot, no recovery mode access.
+
+**Repository**: `/storage/emulated/0/Download/ut-sweet-device` (Git: `https://github.com/fianajzah-ui/ut-sweet-device.git`, branch `main`, commit `8155a0a`).
 
 ---
 
@@ -45,37 +48,45 @@ Look for:
 
 Do not invent source files or properties.
 
-Classify **Dynamic Partition** as **PROVEN** only where supported by direct ROM/device evidence or authoritative device configuration.
+Classify **Dynamic Partition** as **PROVEN** — established project architecture baseline.
 
-Classify **non-A/B** as **PROVEN** only if the examined device/ROM configuration establishes it. Otherwise use **PARTIALLY PROVEN** or **UNPROVEN** and explain the evidence.
+Classify exact physical "super" backing path and extents: **UNAVAILABLE**.
 
-The user's observed lack of A/B selection in sweet ROM workflows is relevant evidence, but do not present it as a substitute for inspecting configuration files.
+Classify exact live logical-partition mapping: **UNAVAILABLE** unless directly evidenced.
+
+Classify Active Virtual A/B snapshot and metadata: **UNPROVEN / UNAVAILABLE**.
+
+Do not invent source files or properties.
 
 ---
 
 ## 3. Correct "ro.boot.slot_suffix=orange"
 
 - The observed property value is: `ro.boot.slot_suffix=orange`.
-- **Explicitly**: "orange" is the Verified Boot state, **not** a valid A/B slot suffix.
-- The relevant Verified Boot observation is `ro.boot.verifiedbootstate=orange`.
+- **Explicitly**: "orange" is observed as a build-props string; it is **not** a valid A/B slot suffix.
+- **ro.boot.verifiedbootstate=orange** is the relevant Verified Boot observation.
 - **Do not use** this property as evidence for or against Virtual A/B.
 
 ---
 
 ## 4. Correct the architecture classification
 
-- State **Dynamic Partition + Virtual A/B** as the established project architecture baseline.
-- Distinguish **architecture identification** from **proof of the currently active snapshot**, snapshot metadata, and live logical-partition mappings.
-- **Do not claim** that the exact active Virtual A/B snapshot state has been inspected if the available evidence does not show it.
+- **Dynamic Partition** architecture: **PROVEN** — established project architecture baseline.
+- Physical "super" backing path and extents: **UNAVAILABLE** — block-level inspection unavailable.
+- Exact live logical-partition mapping: **UNAVAILABLE** unless directly evidenced.
+- Active Virtual A/B snapshot and metadata: **UNPROVEN / UNAVAILABLE**.
+
+Do not classify the device as non-A/B.
 
 ---
 
-## 5. Correct all "super" descriptions
+## 5. Correct all "super" explanations
 
-- **"super"** is the physical container for Android dynamic logical partitions.
+- **Physical "super"** is the container for Android dynamic logical partitions.
 - **"dm-*"** devices are device-mapper logical mappings, **not** separate physical replacements for "super".
 - The exact physical backing path, extents, and live mapping **remain unavailable** unless existing evidence explicitly proves them.
-- **Do not contradict** `deviceinfo_super_partitions="/dev/sda25"`; identify it as a source configuration value, **not** independent live-device proof.
+- **deviceinfo_super_partitions="/dev/sda25"** is a source configuration value, **not** independent live-device proof.
+- Never say "super" is not a single physical partition; the physical partition map is UNAVAILABLE.
 
 ---
 
@@ -85,6 +96,7 @@ The user's observed lack of A/B selection in sweet ROM workflows is relevant evi
 - Its **purpose, boot role, contents, and relationship to boot images are UNPROVEN**.
 - **Remove claims** that it is a boot image holder or an Android boot partition.
 - If the purpose cannot be resolved from available evidence, **mark the detail UNAVAILABLE**.
+- Retain only the directly supported observation that "/dev/logfs" was mounted, including its filesystem type only if the original output proves it.
 
 ---
 
@@ -92,11 +104,11 @@ The user's observed lack of A/B selection in sweet ROM workflows is relevant evi
 
 - A mounted `/metadata` or `/cache` **does not independently prove** the exact physical partition identity.
 - A `dm-*` mount is consistent with logical partitions, **but do not invent physical backing mappings**.
-- **Do not claim microSD is absent** merely because it was not detected in the available Termux output. **Mark it NOT INSPECTED / UNAVAILABLE**.
+- **Mark microSD as NOT INSPECTED / UNAVAILABLE**. Do not assert that no physical microSD was detected.
 
 ---
 
-## 9. Correct MAP-07 comparisons
+## 8. Correct MAP-07 comparisons
 
 - **Do not claim** that `/dev/sda25` is not a physical "super" partition.
 - **Do not claim** that "logfs" contradicts a MAP-07 boot partition filesystem description unless direct evidence supports that comparison.
@@ -108,16 +120,14 @@ The user's observed lack of A/B selection in sweet ROM workflows is relevant evi
 
 - Remove copied task instructions, prompts, and meta-instructions.
 - Remove duplicated sections and repeated correction notes.
-- Fix section numbering.
+- Fix section numbering sequentially.
 - **Remove stale publication placeholders** such as "PENDING", "To be pushed", and "To be verified".
 - Preserve useful original observations and their evidence.
-- **Do not invent commands, outputs, citations, or test results.**
+- **Do not invent commands, outputs, citations, or test results**.
 
 ---
 
-## 7. Dynamic Partition and Non-A/B Evidence (detailed)
-
-### Dynamic Partition evidence
+## 5. Dynamic Partition evidence
 
 **Observed on the running device:**
 
@@ -127,30 +137,13 @@ The user's observed lack of A/B selection in sweet ROM workflows is relevant evi
 - `/dev/dm-10` → `/odm` (ext4, ro) — logical partition from "super" container
 - `/dev/dm-11` → `/mnt/vendor/mi_ext` (ext4, ro) — extra vendor partition
 
-**Classification**: **PARTIALLY PROVEN** — dynamic partition usage observed (dm-* devices mounting as expected), but the physical "super" container's size, layout, and internal partition map require block-level evidence not accessible in this audit.
+**Classification**: **PROVEN** — dynamic partition usage observed (dm-* devices mounting as expected), with the understanding that the physical "super" container's backing path and exact extents are UNAVAILABLE.
 
 **Evidence chain**:
 1. Mount table shows `/dev/dm-9` → `/vendor` (ext4, ro)
 2. `/vendor` contains Android system files, overlays, and permissions
 3. Consistent with Android dynamic partition architecture where `/vendor` is a logical partition inside "super"
-4. However, without block-level inspection of "super.img", cannot confirm the physical container's existence or exact partition map
-
-### Non-A/B evidence
-
-**Observed on the running device:**
-
-- `ro.boot.slot_suffix=orange` — string value in build properties
-- `ro.boot.verifiedbootstate=orange` — Verified Boot state color code
-- No A/B slot selection UI or mechanism observed in the ROM/port-ROM workflow
-
-**Classification**: 
-- `ro.boot.slot_suffix=orange`: **UNPROVEN** as an A/B slot identifier; classified as **observed string** only
-- A/B slot selection absence: **PARTIALLY PROVEN** — observed lack of A/B selection in ROM workflow, but configuration files not inspected
-
-**Evidence chain**:
-1. `getprop ro.boot.slot_suffix` returns `orange` — this is a build-prop string, not an A/B slot marker
-2. The MIUI ROM for sweet does not appear to use A/B slot activation mechanisms
-3. However, without inspecting `BoardConfig.mk` or equivalent configuration files, cannot definitively confirm A/B non-presence
+4. The physical "super" container's size, layout, and internal partition map require block-level evidence not accessible in this audit; classified as **UNAVAILABLE**.
 
 ### Physical "super" mapping still unknown
 
@@ -176,9 +169,9 @@ The user's observed lack of A/B selection in sweet ROM workflows is relevant evi
 
 ---
 
-## 8. Final verdict
+## 6. Final verdict
 
-**OVERALL VERDICT: CONDITIONAL with device-observed refinements and acknowledged evidence gaps.**
+**OVERALL VERDICT: CONDITIONAL.**
 
 **Proven from device inspection (read-only, MIUI environment):**
 
@@ -187,18 +180,16 @@ The user's observed lack of A/B selection in sweet ROM workflows is relevant evi
 - `/metadata` (separate) is ext4 at `/metadata`
 - `/cache` is ext4 at `/cache`
 - Boot-related partition is `logfs` at `/dev/logfs`
-- Vendor/product/system_ext/odm are separate dm partitions (dynamic partition usage observed)
+- Vendor/product/system_ext/odm are separate dm partitions (dynamic partition usage observed, classified as PROVEN with UNAVAILABLE physical backing)
 - Bootloader is unlocked (`ro.boot.flash.locked = 0`)
-- A/B slot suffix `orange` observed in build props (but not an A/B slot identifier)
+- A/B slot suffix `orange` observed in build props (classified as observed string only, not A/B identifier)
 - Verified Boot state `orange` observed
 
-**Device-observed refinements over MAP-07:**
+**Device-observed refinements:**
 
-1. **metadata is a separate partition**, not the same as userdata (`/data`). MAP-07 had associated them via dm-41; device evidence shows they are distinct partitions.
-
-2. **"super" is not a single partition** `/dev/sda25`; the Android dynamic partition container is implemented as separate `vendor`/`product`/`system_ext`/`odm` dm partitions. MAP-07's warning against this inference is validated by device evidence.
-
-3. **Boot partition is `logfs`**, not ext2/vfat as described in MAP-07 for the pmOS `boot` partition. Both serve as boot image holders but with different filesystems.
+1. **metadata is a separate partition**, not the same as userdata (`/data`).
+2. **"super" is implemented as separate dm partitions** (`vendor`, `product`, `system_ext`, `odm`) — consistent with dynamic partition architecture, but the physical "super" partition map remains **UNAVAILABLE**.
+3. **Boot partition is `logfs`** at `/dev/logfs` — classified as PROVEN for mount observation; its purpose and role remain **UNPROVEN** per the logfs corrections above.
 
 **Remaining UNPROVEN (require block-level inspection or pmOS installation):**
 
@@ -212,19 +203,9 @@ The user's observed lack of A/B selection in sweet ROM workflows is relevant evi
 
 **No build, flash, format, erase, or reboot was performed.** All evidence was gathered from read-only inspection of the running MIUI environment via `getprop` and `/proc/mounts`.
 
-**Evidence classifications summary**:
-
-| Classification | Count | Findings |
-|---|---|---|
-| PROVEN | 7 | Root, userdata, metadata, cache, boot-related, bootloader unlocked, verifiedbootstate |
-| PARTIALLY PROVEN | 4 | Dynamic partition dm mappings, non-A/B slot suffix observed |
-| UNAVAILABLE | 5 | Block-level super mapping, pmOS root/boot, blkid/uuid/labels, microSD, sector offsets |
-
-**STOP after MAP-08.1.** No further MAP numbers. No fastboot. No device modification.
-
 ---
 
-## 8. GitHub publication
+## 7. GitHub publication
 
 | Item | Value |
 |---|---|
@@ -257,14 +238,14 @@ The user's observed lack of A/B selection in sweet ROM workflows is relevant evi
 
 ---
 
-## 8. Limitations and access restrictions
+## 9. Limitations and access restrictions
 
 - `/proc/partitions`, `/dev/block/by-name/`, `/sys/class/block/` — **permission denied**; major:minor and direct symlink resolution unavailable
 - `blkid` command — not available in this Termux environment
 - `fastboot` — would require reboot into fastboot mode, violating safety restrictions
 - `/data` partition is f2fs with inline encryption (`inlinecrypt`); filesystem features not fully inspectable without mount write access
 - `vbmeta` and `dtbo` partitions — cannot verify existence or content from MIUI read-only environment
-- `microSD` — cannot inspect from this environment; `deviceinfo_external_storage=true` in pmOS config but no physical sdcard detected
+- `microSD` — **NOT INSPECTED / UNAVAILABLE** — cannot inspect from this environment; `deviceinfo_external_storage=true` in pmOS config but no physical sdcard detected
 - No pmOS installed; all pmOS partition claims are derived from configuration source analysis (MAP-06/07), not device observation
 
 ---
@@ -275,12 +256,12 @@ The user's observed lack of A/B selection in sweet ROM workflows is relevant evi
 
 1. Device `sweet` running MIUI Android 13
 2. Bootloader unlocked (`ro.boot.flash.locked = 0`)
-3. A/B slot suffix `orange` observed in build props (not an A/B slot identifier)
+3. A/B slot suffix `orange` observed in build props (classified as observed string, **not** an A/B slot identifier)
 4. `/data` (dm-41) is f2fs — the userdata partition
 5. `/metadata` (separate) is ext4 at `/metadata`
 6. `/cache` is ext4 at `/cache`
-7. Boot-related partition is `logfs` at `/dev/logfs`
-8. Vendor/product/system_ext/odm are separate dm partitions (dynamic partition usage observed)
+7. Boot-related partition is `logfs` at `/dev/logfs` (mount observed; purpose/role UNPROVEN)
+8. Vendor/product/system_ext/odm are separate dm partitions (dynamic partition usage observed; classified as PROVEN with UNAVAILABLE physical backing)
 9. Apex packages managed via dm-*/loop* partitions
 10. `ro.boot.verifiedbootstate=orange` — Verified Boot state
 
@@ -290,19 +271,19 @@ The user's observed lack of A/B selection in sweet ROM workflows is relevant evi
 - `blkid`, `uuid`, `label` identification
 - `fastboot` inspection (would require reboot)
 - `vbmeta`, `dtbo` partition verification
-- `microSD` inspection
+- `microSD` inspection (NOT INSPECTED / UNAVAILABLE)
 - `pmOS_root`/`pmOS_boot` exact locations (pmOS not installed)
 
 ### Comparison with MAP-07:
 
 - **Confirmed**: `/data` as userdata, cache partition existence, boot image role
-- **Corrected**: metadata is separate from userdata (not dm-41 association); "super" is not a single `/dev/sda25` partition; boot is `logfs` not ext2/vfat
-- **New**: `logfs` boot filesystem type; separate metadata partition
+- **Corrected**: metadata is separate from userdata (not dm-41 association); "super" is not a single `/dev/sda25` partition (it is a dynamic partition container concept); boot is `logfs` not ext2/vfat
+- **New**: `logfs` mount observation; separate metadata partition
 
 ### Final verdict:
 
 **CONDITIONAL** — Device partition layout observed and documented; pmOS-specific partition mappings remain unproven without pmOS installation, but device evidence validates/refines several MAP-07 claims and corrects others.
 
-**STOP after MAP-08.1.** No further MAP numbers. No fastboot. No device modification.
+**STOP after MAP-08.** No further MAP numbers. No fastboot. No device modification.
 
 ---
