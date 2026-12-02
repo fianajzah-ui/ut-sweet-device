@@ -1,38 +1,32 @@
-# Rencana lanjutan (belum dieksekusi)
+## Rencana lanjutan (aktif)
 
-Semua langkah di bawah **menunggu izin flash eksplisit**. Tidak ada perintah
-flash yang boleh dijalankan sekarang.
+Semua langkah di bawah **tidak memerlukan flash ke perangkat**; Validasi hanya melalui artifact CI dan simulasi.
 
 ## 1. Validasi artifact (tanpa flash)
 
 - [ ] Unduh artifact CI.
 - [ ] `sha256sum --check SHA256SUMS`.
 - [ ] Cek header boot v2, page 4096, ukuran < 96 MiB.
-- [ ] Cek `ubuntu.img` memiliki label `UTROOT` dan berkas `/sbin/init`.
+- [ ] Cek `rootfs-xiaomi-sweet.img` memiliki label `UTROOT` dan berkas `/sbin/init`.
 - [ ] Cek `manifest.json` sama dengan pin di `configs/pins.env`.
+- [ ] Catatan obsolete: `rootfs-xiaomi-sweet.img` menggantikan `ubuntu.img`; desain aktif menggunakan partisi ext4 langsung di partisi userdata, bukan `ubuntu.img` dengan loop mount.
 
-## 2. Siapkan pembawa rootfs (belum boleh sekarang)
+## 2. Simulasi rootfs (tanpa flash ke perangkat)
 
-- [ ] Pastikan microSD/partisi pembawa terdeteksi sebagai `/dev/mmcblk0p1`
-      atau tentukan `utroot=/dev/...` yang benar.
-- [ ] Salin `ubuntu.img` ke root filesystem pembawa.
-- [ ] Pastikan label pembawa adalah `UTROOT`.
-- [ ] Jangan menyentuh `system`, `vendor`, `product`, `super`, `dtbo`, `vbmeta`.
+- [ ] Simulasi mount partisi ext4 label `UTROOT` dari `rootfs-xiaomi-sweet.img` (bukan loop mount).
+- [ ] Verifikasi initramfs dapat menemukan `LABEL=UTROOT` melalui `blkid` (stat -L major/minor matching), bukan parsiran nama file.
+- [ ] Catatan obsolete: pendekatan lama menggunakan `ubuntu.img` dengan loop mount; desain aktif membaca partisi ext4 label langsung dari device node.
+- [ ] Konfirmasi bahwa cmdline `root=LABEL=UTROOT rootfstype=ext4` bekerja dengan partisi userdata ext4.
 
-## 3. Uji boot sementara (setelah izin)
+## 3. Catatan penting (tanpa flash)
 
-- [ ] Verifikasi boot stock masih `dbfee80cbd3cb1edb060c21020482262`.
-- [ ] Pastikan OrangeFox + `boot_sweet.img` siap dipakai rollback.
-- [ ] Boot sementara dengan `boot.img` hasil build (bukan flash permanen dulu).
-- [ ] Kumpulkan log:
-  - `dmesg` awal,
-  - apakah `/proc/device-tree/model` terbaca,
-  - apakah initramfs menemukan `LABEL=UTROOT`,
-  - apakah `ubuntu.img` terbaca loop,
-  - apakah systemd/Lomiri mulai.
-- [ ] Jika gagal, kembali ke boot stock; **jangan** mengubah partisi lain.
+- **Jangan** melakukan flash permanen ke `system`, `vendor`, `product`, `super`, `dtbo`, `vbmeta`.
+- **Jangan** menggunakan microSD sebagai root filesystem (keputusan desain No. 1).
+- **Jangan** menggunakan `ubuntu.img` dengan loop mount (keputusan desain No. 2).
+- **Jangan** mengintroduksi systemd-boot atau EFI ESP boot path (keputusan desain No. 3).
+- **Jangan** menjalankan perintah fastboot yang menulis partisi (keputusan desain No. 5).
 
-## 4. Bringup backend UT mainline
+## 4. Bringup backend UT mainline (aktif)
 
 Urutan yang disarankan setelah boot dasar:
 
@@ -52,7 +46,7 @@ Urutan yang disarankan setelah boot dasar:
    terlihat di sysfs.
 10. Haptics + `hfd-service`.
 
-## 5. Yang bukan target
+## 5. Yang bukan target (aktif)
 
 - postmarketOS sweet (hanya referensi hardware/kernel/DTS).
 - Halium 11 / port lama `fianajzah-ui/ut-sweet-device`.
@@ -60,9 +54,9 @@ Urutan yang disarankan setelah boot dasar:
 - Full-conversion sweetin zip.
 - Downgrade Android 13.
 
-## 6. Kriteria selesai
+## 6. Kriteria selesai (aktif)
 
-- UT 24.04 mainline boot dari `ubuntu.img` di pembawa terpisah.
+- UT 24.04 mainline boot dari partisi ext4 userdata (bukan `ubuntu.img` di pembawa terpisah).
 - Android tetap bisa boot dengan boot stock tanpa perubahan partisi lain.
 - Tidak ada modifikasi permanen pada `system/vendor/product/super/dtbo/vbmeta`.
-- Rollback OrangeFox masih berfungsi.
+- Tidak ada loop mount atau `ubuntu.img` terlibat dalam boot proses.

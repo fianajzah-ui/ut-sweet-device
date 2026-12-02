@@ -13,7 +13,7 @@ required=(
 )
 # ROOTFS_MODE=microsd: rootfs microSD disiapkan di luar artifact; tidak memerlukan ubuntu.img.
 if [ "${ROOTFS_MODE:-image}" != "microsd" ]; then
-    required+=(ubuntu.img)
+    required+=(rootfs-xiaomi-sweet.img)
 fi
 for f in "${required[@]}"; do
     [ -f "$f" ] || { echo "artifact hilang: $f" >&2; exit 1; }

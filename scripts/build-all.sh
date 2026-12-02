@@ -17,10 +17,8 @@ else
 fi
 "$ROOT_DIR/scripts/build-kernel.sh"
 
-# ROOTFS_MODE=microsd: rootfs microSD sudah disiapkan; jangan membuat/memformat ubuntu.img.
-if [ "$ROOTFS_MODE" = microsd ]; then
-    :
-elif [ "$(id -u)" -eq 0 ]; then
+# Rootfs mode image (default): rootfs diflash ke partisi userdata sebagai ext4.
+if [ "$(id -u)" -eq 0 ]; then
     "$ROOT_DIR/scripts/build-rootfs.sh"
 else
     sudo -E "$ROOT_DIR/scripts/build-rootfs.sh"
@@ -56,7 +54,7 @@ rootfs_mode = os.environ.get("ROOTFS_MODE", "image")
 files = ["boot.img", "Image.gz", "initramfs.cpio.gz",
          "dtbs/qcom/sm7150-xiaomi-sweet.dtb"]
 if rootfs_mode != "microsd":
-    files.append("ubuntu.img")
+    files.append("rootfs-xiaomi-sweet.img")
 manifest = {
     "device": "sweet",
     "target": "ubuntu-touch-24.04-mainline",
