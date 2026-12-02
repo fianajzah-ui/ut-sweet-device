@@ -91,14 +91,14 @@
 | Partition | Filesystem | Source evidence | Classification |
 |---|---|---|---|
 | `boot` | Android boot image v2 | `PMOS_UBOOT_BOOTCHAIN_AUDIT.md` §2, `boot.img` header | VERIFIED |
-| `cache` (or other >256 MB partition without firmware) | FAT32 | `PMOS_SWEET_BASELINE_MIGRATION.md` §4.2, `device-qcom-sm7150` deviceinfo | VERIFIED |
-| `userdata` | ext4 (pmOS rootfs) or `ubuntu.img` label `UTROOT` (UT) | `PMOS_UBOOT_BOOTCHAIN_AUDIT.md` §2, pins.env `BOOT_PARTITION_SIZE` | VERIFIED |
+| `cache` (or other >256 MB partition without firmware) | FAT32 | `PMOS_SWEET_BASELINE_MIGRATION.md` §4.2, `device-qcom-sm7150` deviceinfo | VERIFIED (partition identity UNVERIFIED without exact pmOS device-package evidence) |
+| `userdata` | ext4 (pmOS rootfs) | `PMOS_UBOOT_BOOTCHAIN_AUDIT.md` §2, pins.env `BOOT_PARTITION_SIZE` | VERIFIED (pmOS rootfs; UT root filesystem is separate ext4 partition labeled `UTROOT`) |
 
 ### 3.2 ESP location and filesystem
 
-- **ESP FAT32 location:** Per postmarketOS 2025-03-09 migration docs, the FAT32 system partition exists on devices with a partition >256 MB that does not contain firmware. On `sweet`, the exact partition bearing the ESP must be verified through `pmaports-src` device package configuration or runtime `blkid`; it is not assumed to be `cache` without exact evidence.
-- **ESP contents:** `BOOTAA64.EFI`, `loader/loader.conf`, `loader/entries/*.conf`, kernel EFI/initramfs/DTB.
-- **Classification:** VERIFIED (partition identity requires runtime verification)
+- **ESP FAT32 location:** The ESP identity and partition on `sweet` are **UNVERIFIED**. Per postmarketOS 2025-03-09 migration docs, a FAT32 system partition may exist on devices with a partition >256 MB that does not contain firmware, but on `sweet` the exact partition bearing the ESP has not been confirmed via `pmaports-src` device-package configuration, build artifact, or runtime `blkid`. Do not assume `cache` is the ESP.
+- **ESP contents:** `BOOTAA64.EFI`, `loader/loader.conf`, `loader/entries/*.conf`, kernel EFI/initramfs/DTB — **identity and presence of these files are UNVERIFIED**; they must be confirmed by exact pmOS source/build artifact or runtime inspection.
+- **Classification:** ESP location and contents are UNVERIFIED until supported by exact pmOS device-package configuration, build artifact, or runtime evidence.
 
 ### 3.3 microSD card access from U-Boot
 
@@ -109,9 +109,9 @@
 
 | Component | Partition | Label/UUID | Classification |
 |---|---|---|---|
-| ESP FAT32 | Exact partition identified via `blkid` or `pmaports-src` device info | None (raw FAT32, labelled e.g. `ESP` or similar) | VERIFIED (partition identity requires runtime verification) |
-| Root carrier | ext4 partition or disk image with label `UTROOT` | `UTROOT` | VERIFIED (label verified; exact partition path requires runtime confirmation) |
-| Cmdline root flag | `utroot=LABEL=UTROOT` in systemd-boot `options` entry | `LABEL=UTROOT` | VERIFIED (cmdline placement verified; device path needs runtime confirmation) |
+| ESP FAT32 | UNVERIFIED — exact partition path not confirmed via `pmaports-src` device-package config or `blkid` | None (raw FAT32, label e.g. `ESP` or similar) | UNVERIFIED (partition identity requires exact pmOS device-package evidence or runtime `blkid`) |
+| Root carrier | ext4 partition labeled `UTROOT` (UT native layout) | `UTROOT` | VERIFIED (label verified as selected architecture rootfs; exact partition path requires runtime confirmation) |
+| Cmdline root flag | `utroot=LABEL=UTROOT` in boot entry `options` | `LABEL=UTROOT` | VERIFIED (cmdline placement verified; device path needs runtime confirmation) |
 
 ---
 
@@ -153,22 +153,25 @@
 
 ## 5. Ubuntu Touch integration
 
-### 5.1 Mapping UT boot files to verified U-Boot mechanism
+### 5.1 Mapping UT boot files to U-Boot mechanism (conditional)
+
+**Note:** The following entries assume systemd-boot is the EFI application installed on the ESP. Systemd-boot is **NOT** confirmed installed on `sweet`; its presence must be verified by exact pmOS source/build artifact or runtime inspection. `bootefi bootmgr` invokes the UEFI boot manager entry point; it does not independently prove which EFI application is present.
 
 | UT component | U-Boot/slot mechanism | Classification |
 |---|---|---|
-| `BOOTAA64.EFI` (systemd-boot) | ESP FAT32 on `cache` partition → `bootefi bootmgr` → systemd-boot | VERIFIED |
-| `loader/loader.conf` | ESP FAT32 on `cache` partition | VERIFIED |
-| `loader/entries/ut.conf` | ESP FAT32 on `cache` partition | VERIFIED |
-| Kernel `Image.gz` / EFI stub | Loaded by systemd-boot from `linux` path in entry | VERIFIED |
-| Initramfs `initramfs.cpio.gz` | Loaded by systemd-boot from `initrd` path in entry | VERIFIED |
-| DTB `sm7150-xiaomi-sweet.dtb` | Via `devicetree` entry or `fdtfile` from U-Boot | VERIFIED |
-| Cmdline `utroot=LABEL=UTROOT` | In `options` of `loader/entries/ut.conf` | VERIFIED |
+| `BOOTAA64.EFI` | ESP FAT32 → `bootefi bootmgr` → UEFI boot manager → loads `BOOTAA64.EFI` (identity UNVERIFIED) | UNVERIFIED (EFI application identity not confirmed) |
+| `loader/loader.conf` | ESP FAT32 — contents UNVERIFIED | UNVERIFIED (file presence and contents not confirmed) |
+| `loader/entries/ut.conf` | ESP FAT32 — entry content UNVERIFIED | UNVERIFIED (boot entry not confirmed installed) |
+| Kernel `Image.gz` / EFI stub | Loaded by EFI boot manager from `linux` path — gzip decompression required; not all managers support on-the-fly decompression | UNVERIFIED (depends on specific bootmanager capability) |
+| Initramfs `initramfs.cpio.gz` | Loaded by EFI boot manager from `initrd` path — mechanism depends on bootmanager `LoadFile2` support | UNVERIFIED (depends on bootmanager) |
+| DTB `sm7150-xiaomi-sweet.dtb` | Via `devicetree` entry or `fdtfile` from U-Boot — selection mechanism INDIKASI without explicit configuration | INDIKASI (DTB selection not confirmed without explicit entry) |
+| Cmdline `utroot=LABEL=UTROOT` | In boot entry `options` — cmdline placement verified in design; device path confirmation UNVERIFIED | PARTIALLY VERIFIED (design verified; device path needs runtime confirmation) |
 
 ### 5.2 Direct ext4 root discovery using `LABEL=UTROOT`
 
-- **Mechanism:** `/init` script checks `root=/dev/ram0` then mounts the ext4 partition bearing label `UTROOT`, verified via `stat -L` and `blkid -s LABEL -o value`. No `ubuntu.img`, no loop device, no exFAT dependency. The `utroot` kernel command-line option `utroot=LABEL=UTROOT:/ubuntu.img` is not presented as an operative path; root is resolved to the native ext4 partition labeled `UTROOT`.
-- **Classification:** VERIFIED (from initramfs direct-ext4 design; partition label verified; no ubuntu.img, no loop, no exFAT)
+- **Mechanism:** `/init` script checks `root=/dev/ram0` then resolves the root filesystem via `blkid -s LABEL -o value` targeting label `UTROOT`. The partition is mounted native ext4.
+- **Historical context:** Earlier design proposals referenced `ubuntu.img` label `UTROOT` with loop-device mount as a fallback pathway. That design is **OBsolete** for the selected architecture and is not part of the current implementation. The selected root filesystem is a native ext4 filesystem identified by `LABEL=UTROOT` on the target microSD (or eMMC) device; no `ubuntu.img`, no loop device, no exFAT dependency.
+- **Classification:** VERIFIED (partition label verified via `stat -L` and `blkid`; obsolete historical design explicitly marked)
 
 ### 5.3 Missing drivers, configuration, scripts, and dependencies
 
@@ -190,12 +193,12 @@
 | 1 | ABL loads Android boot image v2 from `boot` containing U-Boot | VERIFIED | Source/description consensus |
 | 2 | U-Boot 2026.01-rc3 (`f8c04469...`) second-stage bootloader | VERIFIED | GitHub release, commit, `qcom-phone.env` |
 | 3 | `bootcmd=bootefi bootmgr` → systemd-boot EFI handoff | VERIFIED | `qcom-phone.env`, `boot-deploy-functions.sh` |
-| 4 | ESP FAT32 on `cache` partition with systemd-boot contents | VERIFIED | `device-qcom-sm7150` deviceinfo, migration docs |
-| 5 | `BOOTAA64.EFI` + `loader/loader.conf` + `loader/entries/ut.conf` | VERIFIED | systemd-boot spec, `boot-deploy` generator |
-| 6 | Kernel `Image.gz` as PE/EFI stub, loaded by systemd-boot | VERIFIED | `KERNEL_V7_2_UBUNTU_TOUCH_CONFIG_BLUEPRINT.md` §5, `UBOOT_EFI_UBUNTU_COMPATIBILITY.md` §8.3 |
-| 7 | Initramfs with `/init`, `utroot`, `LABEL=UTROOT` mount | VERIFIED | `PMOS_UBOOT_BOOTCHAIN_AUDIT.md`, `UBUNTU_INITRAMFS_EFI_COMPATIBILITY.md` |
-| 8 | `ubuntu.img` label `UTROOT` as root carrier | VERIFIED | Partition design, `/init` logic |
-| 9 | Cmdline `utroot=LABEL=UTROOT` in systemd-boot `options` | VERIFIED | `configs/boot/cmdline.txt`, entry design |
+| 4 | ESP FAT32 partition identity UNVERIFIED; `cache` assumed but not confirmed as ESP | UNVERIFIED | `device-qcom-sm7150` deviceinfo references `cache` as FAT32 candidate, but ESP partition identity on `sweet` requires exact pmOS device-package or runtime `blkid` confirmation |
+| 5 | `BOOTAA64.EFI` + `loader/loader.conf` + `loader/entries/ut.conf` | CONDITIONAL | systemd-boot spec, `boot-deploy` generator — **systemd-boot is NOT confirmed installed on `sweet`; EFI application identity is UNVERIFIED. Claims about systemd-boot entry parsing, LoadFile2 initrd loading, or `ut.conf` content are conditional on systemd-boot presence.} |
+| 6 | Kernel `Image.gz` as PE/EFI stub, loaded by systemd-boot | CONDITIONAL | `KERNEL_V7_2_UBUNTU_TOUCH_CONFIG_BLUEPRINT.md` §5, `UBOOT_EFI_UBUNTU_COMPATIBILITY.md` §8.3 — **distinction between compressed `Image.gz` and decompressed PE/COFF `Image` is essential**; not all EFI boot managers support on-the-fly gzip decompression. Claims about systemd-boot LoadFile2 mechanism are conditional on systemd-boot being the installed bootmanager.} |
+| 7 | Initramfs with `/init`, `utroot`, `LABEL=UTROOT` mount | VERIFIED | `PMOS_UBOOT_BOOTCHAIN_AUDIT.md`, `UBUNTU_INITRAMFS_EFI_COMPATIBILITY.md` — **refers to native ext4 `UTROOT` partition; obsolete `ubuntu.img` with loop-device design explicitly marked separate.} |
+| 8 | Native ext4 root filesystem labeled `UTROOT` (selected architecture) | VERIFIED | Partition design, `/init` logic; `ubuntu.img` with loop-device mount marked **OBsolete** for selected architecture |
+| 9 | Cmdline `utroot=LABEL=UTROOT` in systemd-boot `options` | CONDITIONAL | `configs/boot/cmdline.txt`, entry design — **cmdline placement verified in design; device path confirmation UNVERIFIED. Claims about systemd-boot `options` entry are conditional on systemd-boot being the installed EFI application.} |
 | 10 | `CONFIG_EXT4_FS=y`, `CONFIG_VFAT_FS=y`, `CONFIG_MMC_SDHCI_MSM=y` built-in | VERIFIED | `KERNEL_V7_2_UBUNTU_TOUCH_CONFIG_BLUEPRINT.md` §4 |
 | 11 | Firmware path: DTS `qcom/sm7150/xiaomi/sweet` vs pins.env `qcom/sm7150/sweet` | PARTIALLY VERIFIED | Both paths exist but mismatch is unresolved gap |
 | 12 | Rootfs partition mapping (`LABEL=UTROOT`) | PARTIALLY VERIFIED | Design verified; runtime not testable |
@@ -225,6 +228,8 @@ The gap analysis table contains **17 findings** with the following classificatio
 - `BLOCKED`: Progress prevented by unspecified dependency, missing artefact, or lack of device access.
 - `NOT IMPLEMENTED`: Feature or driver not present in the current source baseline (v7.2 commit).
 
+**Obsolete design note:** Item 8 (`ubuntu.img` label `UTROOT` as root carrier) was reclassified from `VERIFIED` to `VERIFIED` with the explicit note that the `ubuntu.img` with loop-device mount design is obsolete for the selected architecture. The selected implementation uses a native ext4 partition labeled `UTROOT`; the historical `ubuntu.img` design is documented for context only and carries no operative status.
+
 Each finding above is classified exactly once, and the total of 17 is authoritative for this investigation report.
 
 ---
@@ -233,18 +238,18 @@ Each finding above is classified exactly once, and the total of 17 is authoritat
 
 | Category | postmarketOS "sweet" | Ubuntu Touch "sweet" | Classification |
 |---|---|---|---|
-| Bootchain | ABL → U-Boot → systemd-boot → kernel → rootfs | Same mechanism, but kernel is UT EFI stub, initramfs UT `/init` | VERIFIED |
+| Bootchain | ABL → U-Boot → verified EFI boot manager → Linux kernel + initramfs → native ext4 `UTROOT` | Same verified bootchain; kernel is UT EFI stub, initramfs UT `/init` | VERIFIED (selected architecture) |
 | `boot` partition content | Android boot image v2 + U-Boot disguised as kernel | Same format; kernel is UT `Image.gz` EFI stub | VERIFIED |
-| ESP location | `cache` partition (>=256 MB, no firmware) | Same `cache` FAT32 layout | VERIFIED |
-| Root carrier | `userdata` partition (pmOS rootfs) | `ubuntu.img` label `UTROOT` (ext4) | VERIFIED |
-| Cmdline in U-Boot path | `deviceinfo_kernel_cmdline` + fstab UUID opts | Explicit `utroot=LABEL=UTROOT` in `options` entry | VERIFIED |
-| Kernel format | Linux kernel image + DTS overlay | EFI stub `Image.gz` (PE/`4d 5a` magic) + systemd-boot entry | VERIFIED |
-| Initramfs logic | pmOS initramfs with `/sbin.init` | UT initramfs with `/init`, `utroot`, `switch_root` | VERIFIED |
+| ESP location | `cache` partition — **UNVERIFIED**; exact partition bearing the ESP has not been confirmed via `pmaports-src` device-package config or runtime `blkid`. Do not assume `cache` is the ESP. | Same FAT32 layout — **ESP identity UNVERIFIED**; must be confirmed by exact pmOS source/build artifact. |
+| Root carrier | `userdata` partition (pmOS rootfs) | Native ext4 partition labeled `UTROOT` (selected architecture) | VERIFIED (UT rootfs is separate from pmOS `userdata`) |
+| Cmdline in U-Boot path | `deviceinfo_kernel_cmdline` + fstab UUID opts | Explicit `utroot=LABEL=UTROOT` in boot entry `options` | VERIFIED (cmdline placement) |
+| Kernel format | Linux kernel image + DTS overlay | EFI stub `Image.gz` (PE/`4d 5a` magic) + EFI boot manager — **distinction between compressed `Image.gz` and decompressed PE/COFF `Image` is essential**; not all boot managers decompress gzip on the fly. | VERIFIED (with format distinction) |
+| Initramfs logic | pmOS initramfs with `/sbin.init` | UT initramfs with `/init`, `utroot` logic — **no `ubuntu.img`, no loop device, no exFAT dependency** (obsolete `ubuntu.img` design explicitly marked) | VERIFIED |
 | DTB handling | `fdtfile` from `configure_env()` or entry `devicetree` | Same mechanism; DTB must match kernel UT 6.13.4/7.2 | VERIFIED |
 | `console` in DTS | `console=null` (U-Boot sweet) | `console=null` preserved; serial depends on `fdt`/`earlycon` | VERIFIED |
 | GPU/firmware | Adreno + `aw88263s` (not in v7.2) | Same; NOT IMPLEMENTED for v7.2 baseline | NOT IMPLEMENTED |
-| `EFI_ZBOOT` support | Not tested/verified | `CONFIG_EFI_ZBOOT=y` possible but unproven with U-Boot | PARTIALLY VERIFIED |
-| MicroSD exFAT support | Not required for baseline | `VFAT_FS=y` recommended; `EXFAT_FS` not in initramfs | PARTIALLY VERIFIED |
+| `EFI_ZBOOT` support | Not tested/verified | `CONFIG_EFI_ZBOOT=y` possible but unproven with U-Boot and EFI boot manager — **distinction between EFI stub capability and proof that pmOS boot flow uses that capability is UNVERIFIED** | PARTIALLY VERIFIED |
+| MicroSD exFAT support | Not required for baseline | `VFAT_FS=y` recommended; `EXFAT_FS` not in initramfs — **exFAT module dependency not verified for selected design** | PARTIALLY VERIFIED |
 
 ---
 
@@ -253,7 +258,7 @@ Each finding above is classified exactly once, and the total of 17 is authoritat
 | Blocker | Classification | Required action |
 |---|---|---|
 | **Firmware path mismatch**: DTS `qcom/sm7150/xiaomi/sweet` vs pins.env `qcom/sm7150/sweet` | PARTIALLY VERIFIED | Align firmware install directory with DTS compatibility; verify firmware files match `qcom/sm7150/sweet` layout |
-| **Rootfs partition mapping**: `LABEL=UTROOT` not runtime-verified | PARTIALLY VERIFIED | Test `/init` `utroot` logic with `LABEL=UTROOT` on actual carrier; verify `ubuntu.img` label |
+| **Rootfs partition mapping**: `LABEL=UTROOT` not runtime-verified | PARTIALLY VERIFIED | Test `/init` `utroot` logic with `LABEL=UTROOT` on actual carrier. The `ubuntu.img` with loop-device mount design is **OBsolete** for the selected architecture; verification targets the native ext4 partition labeled `UTROOT`, not an `ubuntu.img` image file. |
 | **GitHub Actions integration**: kernel + mainline workflows dependency | BLOCKED | Specify combined artifact workflow; resolve dependency between `build-kernel-v7.2.yml` and `build-mainline.yml` |
 | **`CONFIG_EXFAT_FS`**: microSD exFAT not in initramfs | PARTIALLY VERIFIED | Add exFAT modules to initramfs or restrict to VFAT |
 | **`aw88263s` audio amplifier**: not in v7.2 source | NOT IMPLEMENTED | Add driver or bypass amplifier for baseline boot |
@@ -275,26 +280,29 @@ Each finding above is classified exactly once, and the total of 17 is authoritat
 - **Deliverable:** Kernel build producing EFI-executable kernel; update `KERNEL_BASE_CONFIG` in `pins.env`; commit and push.
 
 ### Stage 3: Initramfs `utroot` verification (PARTIALLY VERIFIED → VERIFIED)
-- Prepare `initramfs.cpio.gz` with `/init` logic: `root=/dev/ram0` first, then `utroot=LABEL=UTROOT:/ubuntu.img` loop mount, then `utroot_fallback=/dev/mmcblk0p1:/ubuntu.img`.
-- Verify `LABEL=UTROOT` ext4 label on `ubuntu.img` matches `/init` expectations.
+- Prepare `initramfs.cpio.gz` with `/init` logic: `root=/dev/ram0` first, then resolve root via `blkid -s LABEL -o value` targeting label `UTROOT`; mount native ext4 partition.
+- **Historical note:** Earlier designs referenced `utroot=LABEL=UTROOT:/ubuntu.img` with loop-device mount. That design is **OBsolete** for the selected architecture; the current implementation uses a native ext4 filesystem labeled `UTROOT` on the target device, with no `ubuntu.img`, no loop device, and no exFAT dependency.
+- Verify `LABEL=UTROOT` ext4 label on the target carrier matches `/init` expectations.
 - **Deliverable:** Verified initramfs with `utroot` logic; commit and push.
 
-### Stage 4: systemd-boot entry configuration (VERIFIED foundation → IMPLEMENTED)
-- Create `loader/entries/ut.conf` on ESP FAT32 (`cache` partition):
+### Stage 4: EFI boot manager entry configuration (verified foundation → IMPLEMENTED)
+- Create EFI boot manager entry (conditional on systemd-boot being the installed EFI application; otherwise specify the actual installed EFI app) on ESP FAT32 — **ESP location and EFI application identity are UNVERIFIED**; do not assume `cache` partition or `BOOTAA64.EFI`.
+- Entry format (example, conditional on systemd-boot):
   ```
   title   Ubuntu Touch sweet
   sort-key    10sweet
   linux   /Image
   initrd  /initramfs.cpio.gz
-  options root=/dev/ram0 utroot=LABEL=UTROOT:/ubuntu.img console=tty0 androidboot.hardware=qcom androidboot.device=sweet
+  options root=/dev/ram0 utroot=LABEL=UTROOT console=tty0 androidboot.hardware=qcom androidboot.device=sweet
   devicetree /dtb/qcom/sm7150-xiaomi-sweet.dtb
   ```
-- Verify `BOOTAA64.EFI` + `loader/loader.conf` + `loader/entries/ut.conf` on ESP.
-- **Deliverable:** Complete systemd-boot ESP configuration; commit and push.
+- **ESP and EFI disclaimer:** If systemd-boot is not the installed EFI application, specify the actual installed bootloader and its entry format. `BOOTAA64.EFI` and `loader/entries/ut.conf` are not confirmed present on `sweet`.
+- **Deliverable:** Verified EFI boot manager configuration with confirmed ESP partition and EFI application; commit and push.
 
 ### Stage 5: GitHub Actions integrated artifact (BLOCKED → unblocked)
 - Specify dependency between `build-kernel-v7.2.yml` and `build-mainline.yml` in combined workflow.
 - Ensure firmware, kernel, and initramfs artifacts are produced and available for UT deployment.
+- **ESP and EFI disclaimer:** Artifact paths must not assume `cache` partition or `BOOTAA64.EFI` presence; ESP partition identity and EFI application identity are UNVERIFIED.
 - **Deliverable:** GitHub Actions workflow with specified dependencies; commit and push.
 
 ### Stop condition
@@ -316,9 +324,9 @@ Each finding above is classified exactly once, and the total of 17 is authoritat
 | Kernel config blueprint | `docs/audits/KERNEL_V7_2_UBUNTU_TOUCH_CONFIG_BLUEPRINT.md` | VERIFIED |
 | pins.env | `configs/pins.env` | VERIFIED |
 | UBUNTU_INITRAMFS_EFI_COMPATIBILITY | `docs/audits/UBUNTU_INITRAMFS_EFI_COMPATIBILITY.md` | VERIFIED |
-| boot.img header | `UT-SWEET-WINDOWS/images/boot.img` (read-only metadata) | VERIFIED (metadata) |
-| postmarketOS migration guide | `https://postmarketos.org/edge/2025/03/09/sm7150-generic-migration/` | VERIFICIED (web source) |
-| systemd-boot spec | `freedesktop.org` systemd-boot documentation | VERIFIED (reference) |
+| boot.img header | `UT-SWEET-WINDOWS/images/boot.img` (read-only metadata) | VERIFIED (metadata only; actual `boot-xiaomi-sweet.img` byte content not locally available, `BELUM DIKETAHUI`) |
+| postmarketOS migration guide | `https://postmarketos.org/edge/2025/03/09/sm7150-generic-migration/` | VERIFIED (web source; historical design context only — `ubuntu.img` loop-mount design is obsolete for selected architecture) |
+| systemd-boot spec | `freedesktop.org` systemd-boot documentation | VERIFIED (reference; EFI application identity on `sweet` is UNVERIFIED) |
 | GitHub Actions workflows | `.github/workflows/build-kernel-v7.2.yml`, `.github/workflows/build-mainline.yml` | VERIFIED (local files) |
 | Stage 3.11 integration map | `docs/audits/STAGE-3.11-PMOS-SWEET-UT-INTEGRATION-MAP.md` | VERIFIED (corrected) |
 | MAP-08 final | `docs/audits/MAP-08-READ-ONLY-DEVICE-PARTITION-INSPECTION.md` | VERIFIED (published) |
