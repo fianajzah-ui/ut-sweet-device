@@ -44,21 +44,39 @@ if [ "$ACTUAL_COMMIT" != "$U_BOOT_PIN" ]; then
     exit 1
 fi
 
-# Build U-Boot dengan konfigurasi upstream untuk Qualcomm Snapdragon 8 (SM7150 sweet family).
+# U-Boot Tauchgang untuk Qualcomm sweet (Snapdragon 732G / SM7150-AC).
+# Kconfig order (upstream mekanisme): base defconfig -> layer supplemental -> olddefconfig.
+export ARCH=arm64
+export CROSS_COMPILE=aarch64-linux-gnu-
+# Batasan: qcom_defconfig + SM7150 + UFS + EFI + BLKMAP + qcom-phone TIDAK membuktikan
+# sweet hardware (UFS/PHY/PMIC/board), tidak ada sweet_defconfig, dan packaging ABL sweet belum dibuktikan.
 make -C "$U_BOOT_SRC" qcom_defconfig || { echo "FATAL: make qcom_defconfig gagal" >&2; exit 1; }
 # Layer upstream supplemental config for the tauchgang branch and phone board settings.
 cat "$U_BOOT_SRC/configs/tauchgang.config" >> "$U_BOOT_SRC/.config"
 cat "$U_BOOT_SRC/board/qualcomm/qcom-phone.config" >> "$U_BOOT_SRC/.config"
+# Arahkan DTB U-Boot sendiri ke DTS sweet upstream (evidence: dts/upstream/.../sm7150-xiaomi-sweet.dts);
+# TIDAK mengklaim U-Boot sudah terbukti menginit hardware sweet.
+"$U_BOOT_SRC/scripts/config" --file "$U_BOOT_SRC/.config" --set-str CONFIG_DEFAULT_DEVICE_TREE qcom/sm7150-xiaomi-sweet
 make -C "$U_BOOT_SRC" olddefconfig || { echo "FATAL: make olddefconfig gagal" >&2; exit 1; }
-# Verifikasi hasil konfigurasi sebelum build.
-grep -q '^CONFIG_ARCH_SNAPDRAGON=y' "$U_BOOT_SRC/.config"
-grep -q '^CONFIG_UFS=y' "$U_BOOT_SRC/.config"
-grep -q '^CONFIG_QCOM_UFS=y' "$U_BOOT_SRC/.config"
-grep -q '^CONFIG_FIT=y' "$U_BOOT_SRC/.config"
-grep -q '^CONFIG_BOOTSTD_FULL=y' "$U_BOOT_SRC/.config"
-grep -q '^CONFIG_BLKMAP=y' "$U_BOOT_SRC/.config"
-grep -q '^CONFIG_CMD_BLKMAP=y' "$U_BOOT_SRC/.config"
-grep -q '^CONFIG_ENV_DEFAULT_ENV_TEXT_FILE="board/qualcomm/qcom-phone.env"' "$U_BOOT_SRC/.config"
+# Verifikasi hasil konfigurasi .config sebelum build (bukan hanya make berhasil).
+for sym in \
+    CONFIG_ARCH_SNAPDRAGON \
+    CONFIG_CLK_QCOM_SM7150 \
+    CONFIG_PINCTRL_QCOM_SM7150 \
+    CONFIG_UFS \
+    CONFIG_QCOM_UFS \
+    CONFIG_PHY_QCOM_QMP_UFS \
+    CONFIG_MMC_SDHCI_MSM \
+    CONFIG_FIT \
+    CONFIG_BOOTSTD_FULL \
+    CONFIG_BLKMAP \
+    CONFIG_CMD_BLKMAP \
+    CONFIG_EFI_LOADER \
+    CONFIG_CMD_BOOTMENU; do
+    grep -q "^${sym}=y" "$U_BOOT_SRC/.config" || { echo "FATAL: $sym bukan y di .config" >&2; exit 1; }
+done
+grep -q '^CONFIG_ENV_DEFAULT_ENV_TEXT_FILE="board/qualcomm/qcom-phone.env"' "$U_BOOT_SRC/.config" || { echo "FATAL: ENV_DEFAULT_ENV_TEXT_FILE bukan qcom-phone.env" >&2; exit 1; }
+grep -q '^CONFIG_DEFAULT_DEVICE_TREE="qcom/sm7150-xiaomi-sweet"' "$U_BOOT_SRC/.config" || { echo "FATAL: DEFAULT_DEVICE_TREE bukan qcom/sm7150-xiaomi-sweet" >&2; exit 1; }
 make -C "$U_BOOT_SRC" -j$(nproc) 2>&1 | tail -10
 
 # Verifikasi u-boot binary ada
@@ -72,33 +90,14 @@ cp "$U_BOOT_SRC/u-boot.bin" "$ARTIFACT_DIR/u-boot.bin"
 echo "U-Boot Tauchgang build valid: $ACTUAL_COMMIT"
 cd "$ROOT_DIR"
 
-# === Generate EFI System Partition with systemd-boot ===
-# Buat staging directory untuk ESP
-ESP_STAGE="$WORK_DIR/esp-stage"
-rm -rf "$ESP_STAGE"
-mkdir -p "$ESP_STAGE/EFI/systemd/loader/entries" "$ESP_STAGE/EFI/boot" "$ESP_STAGE/dtbs/qcom"
+# === systemd-boot ARM64 (PE/COFF) harus ada + lolos SEBELUM ESP final dibuat ===
+"$ROOT_DIR/scripts/build-systemd-boot.sh"
 
-# Tulis loader.conf
-echo "default ubuntu" > "$ESP_STAGE/EFI/systemd/loader/loader.conf"
-echo "timeout 3" >> "$ESP_STAGE/EFI/systemd/loader/loader.conf"
+# === Generate EFI System Partition with systemd-boot (FAT32 + mtools + readback) ===
+"$ROOT_DIR/scripts/make-esp.sh"
 
-# Tulis loader entry untuk Ubuntu Touch
-cat > "$ESP_STAGE/EFI/systemd/loader/entries/ubuntu.conf" << 'EOF'
-title Ubuntu Touch
-linux /vmlinuz.efi
-initrd /initramfs.cpio.gz
-devicetree /dtbs/qcom/sm7150-xiaomi-sweet.dtb
-options root=LABEL=pmOS_root rootfstype=ext4 rootwait
-EOF
-
-# Copy file-file yang dibangun kernel dan rootfs ke staging ESP
-cp "$ARTIFACT_DIR/vmlinuz.efi" "$ESP_STAGE/vmlinuz.efi"
-cp "$ARTIFACT_DIR/initramfs.cpio.gz" "$ESP_STAGE/initramfs.cpio.gz"
-cp "$ARTIFACT_DIR/dtbs/qcom/sm7150-xiaomi-sweet.dtb" "$ESP_STAGE/dtbs/qcom/sm7150-xiaomi-sweet.dtb"
-
-# Buat ESP image FAT32
-dd if=/dev/zero of="$ARTIFACT_DIR/esp.img" bs=1M count=64
-mkfs.vfat -n "ESP" "$ARTIFACT_DIR/esp.img"
-
-echo "ESP stage prepared at $ESP_STAGE"
 echo "build selesai. TIDAK ada partisi yang ditulis."
+
+# === SHA256SUMS di regenerasi SETELAH semua artifact (u-boot, systemd-boot, esp, kernel, rootfs) ===
+(cd "$ARTIFACT_DIR" && find . -type f -not -name SHA256SUMS -not -name 'sha256sums-verify.log' -print0 | sort -z | xargs -0 sha256sum) > "$ARTIFACT_DIR/SHA256SUMS"
+echo "SHA256SUMS regenerated for all artifacts in $ARTIFACT_DIR"

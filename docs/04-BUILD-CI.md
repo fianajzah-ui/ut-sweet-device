@@ -50,7 +50,7 @@ setelah diverifikasi, lalu commit.
 6. `scripts/build-initramfs.sh` — busybox-static dari rootfs + `/init`, LABEL_WANTED=pmOS_root.
 7. Build U-Boot Tauchgang (`.github/workflows/build-mainline.yml` step):
    - clone u-boot dari `https://github.com/sm7150-mainline/u-boot.git` branch `tauchgang` pin `f8c04469e8284aa2f1691a30aa3b7dc59fa0b8cd`,
-   - build `qcom_defconfig` + layer `tauchgang.config` + `board/qualcomm/qcom-phone.config` (upstream Qualcomm/Snapdragon 8 sweet stack),
+   - build `qcom_defconfig` + layer `tauchgang.config` + `board/qualcomm/qcom-phone.config` (upstream Qualcomm/Snapdragon 732G / SM7150-AC stack),
    - copy `u-boot.bin` (payload U-Boot Tauchgang; berisi U-Boot saja, bukan kernel Linux).
 8. `scripts/build-all.sh` — generate semua artifact new-generation:
    - `u-boot.bin` (payload U-Boot Tauchgang, berisi U-Boot saja)

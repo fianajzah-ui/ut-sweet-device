@@ -30,6 +30,7 @@ env:
     sudo curl wget ca-certificates gnupg gpgv apt dpkg
     e2fsprogs util-linux mount kmod fakeroot
     qemu-user-static qemu-user binfmt-support
+    gcc-aarch64-linux-gnu mtools dosfstools
     busybox-static rsync jq file
     debootstrap systemd
     libblkid-dev uuid-dev
@@ -162,6 +163,9 @@ jobs:
 
       U_BOOT_REPO: https://github.com/sm7150-mainline/u-boot.git
       U_BOOT_PIN: f8c04469e8284aa2f1691a30aa3b7dc59fa0b8cd
+      SYSTEMD_BOOT_REPO: https://github.com/systemd/systemd.git
+      SYSTEMD_BOOT_REF: v255
+      SYSTEMD_BOOT_COMMIT: db11bab38ccf1ed257f310d29070843d4c58ea01
 
     steps:
       - name: Checkout
@@ -185,32 +189,6 @@ jobs:
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${UT_BUILD_PACKAGES}
           sudo update-binfmts --enable qemu-aarch64
-
-      - name: Build U-Boot Tauchgang
-        run: |
-          set -euo pipefail
-          echo "=== Building U-Boot Tauchgang ==="
-          mkdir -p work/u-boot
-          git clone --depth 1 --branch "$U_BOOT_PIN" https://github.com/sm7150-mainline/u-boot.git work/u-boot
-          cd work/u-boot
-          # Base upstream config: Qualcomm (Snapdragon 8 / SM7150 sweet family) + EFI boot support.
-          make qcom_defconfig
-          # Layer upstream supplemental config for the tauchgang branch and phone board settings.
-          cat configs/tauchgang.config >> .config
-          cat board/qualcomm/qcom-phone.config >> .config
-          make olddefconfig
-          # Verify the resulting .config before building.
-          grep -q '^CONFIG_ARCH_SNAPDRAGON=y' .config
-          grep -q '^CONFIG_UFS=y' .config
-          grep -q '^CONFIG_QCOM_UFS=y' .config
-          grep -q '^CONFIG_FIT=y' .config
-          grep -q '^CONFIG_BOOTSTD_FULL=y' .config
-          grep -q '^CONFIG_BLKMAP=y' .config
-          grep -q '^CONFIG_CMD_BLKMAP=y' .config
-          grep -q '^CONFIG_ENV_DEFAULT_ENV_TEXT_FILE="board/qualcomm/qcom-phone.env"' .config
-          make -j$(nproc)
-          test -f u-boot.bin
-          cp u-boot.bin ../out/
 
       - name: Pastikan script executable
         run: |
@@ -274,6 +252,7 @@ jobs:
             out/SHA256SUMS
             out/kernel-manifest.json
             out/vmlinuz.efi
+            out/systemd-bootaa64.efi
             out/esp.img
           if-no-files-found: error
           compression-level: 9
