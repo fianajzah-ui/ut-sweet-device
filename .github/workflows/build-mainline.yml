@@ -1,0 +1,259 @@
+name: build UT 24.04 mainline sweet (no flash)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Runtime-only dependency preflight; build kernel only in explicit build mode
+        required: true
+        type: choice
+        default: runtime-preflight
+        options:
+          - runtime-preflight
+          - build
+
+permissions:
+  contents: read
+
+env:
+  # Single package list; not modified. Host build dependencies for Ubuntu 24.04 Noble amd64.
+  UT_BUILD_PACKAGES: >-
+    clang-18 lld-18 llvm-18 libclang-18-dev
+    build-essential gcc g++ make ninja-build pkg-config
+    libelf-dev libssl-dev libncurses-dev
+    libzstd-dev zlib1g-dev liblz4-dev liblzma-dev
+    libglib2.0-dev libcap-dev libudev-dev libnuma-dev
+    libtraceevent-dev libpfm4-dev libdw-dev libbpf-dev
+    binutils binutils-dev dwarves kmod
+    bc bison flex gawk sed grep findutils diffutils patch perl python3 python3-pip
+    git coreutils tar gzip xz-utils zstd cpio
+    device-tree-compiler
+    sudo curl wget ca-certificates gnupg gpgv apt dpkg
+    e2fsprogs util-linux mount kmod fakeroot
+    qemu-user-static qemu-user binfmt-support
+    busybox-static rsync jq file
+    debootstrap systemd
+    libblkid-dev uuid-dev
+    linux-firmware
+
+jobs:
+  runtime-preflight:
+    name: Ubuntu 24.04 AMD64 runtime preflight only
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'runtime-preflight' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      LLVM_TARGET_VERSION: 18.1.3
+
+    steps:
+      - name: Checkout device repository only
+        uses: actions/checkout@v4
+
+      - name: Verify runner OS and AMD64 architecture
+        shell: bash
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          printf 'os=%s\n' "${PRETTY_NAME:-unknown}"
+          printf 'id=%s version_id=%s codename=%s\n' "${ID:-unknown}" "${VERSION_ID:-unknown}" "${VERSION_CODENAME:-unknown}"
+          printf 'uname_m=%s\n' "$(uname -m)"
+          printf 'dpkg_arch=%s\n' "$(dpkg --print-architecture)"
+          [ "${ID:-}" = "ubuntu" ] || { echo "RUNNER FAIL: not Ubuntu" >&2; exit 1; }
+          [ "${VERSION_ID:-}" = "24.04" ] || { echo "RUNNER FAIL: not Ubuntu 24.04" >&2; exit 1; }
+          [ "${VERSION_CODENAME:-}" = "noble" ] || { echo "RUNNER FAIL: not Noble" >&2; exit 1; }
+          [ "$(uname -m)" = "x86_64" ] || { echo "RUNNER FAIL: uname -m != x86_64" >&2; exit 1; }
+          [ "$(dpkg --print-architecture)" = "amd64" ] || { echo "RUNNER FAIL: dpkg arch != amd64" >&2; exit 1; }
+          echo "RUNNER PASS: Ubuntu 24.04 Noble x86_64/amd64"
+
+      - name: Enable Noble universe safely with deb822 and run apt-get update
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Ubuntu 24.04 deb822; do not overwrite existing sources, no insecure/trusted settings.
+          sudo tee /etc/apt/sources.list.d/ut-noble-universe.sources >/dev/null <<'EOF'
+          Types: deb
+          URIs: http://archive.ubuntu.com/ubuntu
+          Suites: noble noble-updates noble-backports noble-security
+          Components: universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          sudo apt-get update
+          echo "APT-GET UPDATE PASS"
+
+      - name: Install all preflighted dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${UT_BUILD_PACKAGES}
+          echo "APT-GET INSTALL PASS"
+
+      - name: Verify every package is installed
+        shell: bash
+        run: |
+          set -euo pipefail
+          count=0
+          for pkg in ${UT_BUILD_PACKAGES}; do
+            dpkg-query -W "$pkg" >/dev/null
+            count=$((count + 1))
+          done
+          printf 'PACKAGE_COUNT_VERIFIED=%s\n' "$count"
+          echo "PACKAGE VERIFICATION PASS"
+
+      - name: Verify LLVM 18 toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' '--- clang-18 --version ---'
+          clang-18 --version
+          printf '%s\n' '--- ld.lld-18 --version ---'
+          ld.lld-18 --version
+          printf '%s\n' '--- llvm-config-18 --version ---'
+          llvm-config-18 --version
+          printf '%s\n' '--- llvm-ar-18 --version ---'
+          llvm-ar-18 --version
+          printf '%s\n' '--- dpkg --print-architecture ---'
+          dpkg --print-architecture
+          printf '%s\n' '--- uname -m ---'
+          uname -m
+          clang-18 --version | grep -Eq 'clang version 18\.1\.3([^0-9.]|$)' || { echo "LLVM FAIL: clang not 18.1.3" >&2; exit 1; }
+          ld.lld-18 --version | grep -Eq 'LLD 18\.1\.3([^0-9.]|$)' || { echo "LLVM FAIL: LLD not 18.1.3" >&2; exit 1; }
+          llvm-config-18 --version | grep -Eq '^18\.1\.3$' || { echo "LLVM FAIL: llvm-config not 18.1.3" >&2; exit 1; }
+          llvm-ar-18 --version | grep -Eq 'LLVM version 18\.1\.3([^0-9.]|$)' || { echo "LLVM FAIL: LLVM AR not 18.1.3" >&2; exit 1; }
+          echo "LLVM PASS: clang/LLD/LLVM AR/config are LLVM 18.1.3"
+
+      - name: Runtime-only preflight result
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "PASS: Ubuntu 24.04 Noble x86_64/amd64"
+          echo "PASS: apt-get update"
+          echo "PASS: apt-get install ${UT_BUILD_PACKAGES}"
+          echo "PASS: every package in UT_BUILD_PACKAGES verified with dpkg-query"
+          echo "PASS: clang-18, ld.lld-18, llvm-config-18, llvm-ar-18, LLVM 18.1.3"
+          echo "PASS: no kernel source download, no kernel build, no rootfs/initramfs build, no flash, no device access"
+          echo "RUNTIME PREFLIGHT PASS"
+
+  build:
+    name: Full build v7.2
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'build' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      WORK_DIR: ${{ github.workspace }}/work
+      OUT_DIR: ${{ github.workspace }}/out
+
+      # Kernel v7.2 aktif tunggal; pin dari configs/pins.env, jangan memakai v6.13.4.
+      FETCH_KERNEL: "1"
+      KERNEL_REPO: https://github.com/sm7150-mainline/linux.git
+      KERNEL_REF: fd78d17954a86ea6ceb0c535e618ea129e09f8dd
+      KERNEL_COMMIT: fd78d17954a86ea6ceb0c535e618ea129e09f8dd
+      KERNEL_BASE_CONFIG: configs/kernel/sm7150-ut-v7.2.config
+      KERNEL_BASE_CONFIG_SHA256: c260b3af022f0a6e851bb6706574a82d4eaf482fec3b9277b4d91ca91c2f2527
+      KERNEL_RELEASE: 7.1.0-sm7150+
+      KERNEL_COMPILER_VERSION: 18.1.3
+      KERNEL_COMPILER_SUFFIX: -18
+      KERNEL_MODULE_COUNT: "893"
+
+      # LLVM/Clang 18.1.3 + kmod, sesuai scripts/build-kernel.sh.
+      LLVM_SUFFIX_OPT: -18
+      REQUIRE_LLVM_VERSION: 18.1.3
+      CLANG_BIN: clang-18
+      LLD_BIN: ld.lld-18
+      LLVM_AR_BIN: llvm-ar-18
+
+      # Full build tetap menghasilkan ubuntu.img. rootfs microSD tidak disentuh.
+      ROOTFS_MODE: image
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Pastikan repository Ubuntu 24.04 Noble universe
+        run: |
+          set -euo pipefail
+          sudo tee /etc/apt/sources.list.d/ut-noble-universe.sources >/dev/null <<'EOF'
+          Types: deb
+          URIs: http://archive.ubuntu.com/ubuntu
+          Suites: noble noble-updates noble-backports noble-security
+          Components: universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          sudo apt-get update
+
+      - name: Instal dependensi build Ubuntu 24.04
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${UT_BUILD_PACKAGES}
+          sudo update-binfmts --enable qemu-aarch64 || true
+
+      - name: Pastikan script executable
+        run: |
+          set -euo pipefail
+          chmod +x scripts/*.sh scripts/make_bootimg.py scripts/depmod-fallback.py scripts/initramfs/init
+
+      - name: Tampilkan pin sumber
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC1091
+          source configs/pins.env
+          echo "kernel=$KERNEL_REPO $KERNEL_REF $KERNEL_COMMIT"
+          echo "kernel_config=$KERNEL_BASE_CONFIG sha256=$KERNEL_BASE_CONFIG_SHA256"
+          echo "kernel_release=$KERNEL_RELEASE compiler=$KERNEL_COMPILER_VERSION suffix=$KERNEL_COMPILER_SUFFIX modules=$KERNEL_MODULE_COUNT"
+          echo "firmware=$FIRMWARE_REPO $FIRMWARE_REF sha512=$FIRMWARE_SHA512"
+          echo "gpu_firmware=$GPUFW_REPO $GPUFW_REF sha512=$GPUFW_SHA512"
+          echo "rootfs=Ubuntu Base $UBUNTU_BASE_VERSION ARM64 + UBports $ROOTFS_CHANNEL / $UBPORTS_REPO"
+          echo "rootfs_base=$UBUNTU_BASE_URL sha256=$UBUNTU_BASE_SHA256"
+          echo "$KERNEL_BASE_CONFIG_SHA256  $KERNEL_BASE_CONFIG" | sha256sum -c -
+          clang-18 --version | grep -q '18.1.3'
+          ld.lld-18 --version | grep -q '18.1.3'
+          llvm-ar-18 --version | grep -q '18.1.3'
+          kmod --version
+          command -v depmod
+
+      - name: Build kernel, rootfs, initramfs, boot.img
+        run: |
+          set -euo pipefail
+          df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          ./scripts/build-all.sh
+
+      - name: Cek ukuran boot.img
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC1091
+          source configs/pins.env
+          size=$(stat -c %s out/boot.img)
+          echo "boot.img=$size, partisi=$BOOT_PARTITION_SIZE"
+          test "$size" -le "$BOOT_PARTITION_SIZE"
+
+      - name: Verify artifacts
+        run: |
+          set -euo pipefail
+          ROOTFS_MODE=image ./scripts/verify-artifacts.sh
+
+      - name: Cek tidak ada perintah flash atau penulisan partisi di workflow
+        run: |
+          set -euo pipefail
+          if grep -RniE '(^|[[:space:]])(fastboot|edl|lpd|mkfs|mkfs\.|mke2fs[[:space:]]+/dev/block|dd[[:space:]]+of=/dev/block)' \
+              scripts .github configs; then
+            echo "Ditemukan perintah tulis partisi; hentikan build." >&2
+            exit 1
+          fi
+          echo "AMAN: tidak ada perintah flash/penulisan partisi"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ut-sweet-24.04-mainline-${{ github.sha }}
+          path: |
+            out/boot.img
+            out/Image.gz
+            out/initramfs.cpio.gz
+            out/dtbs/qcom/sm7150-xiaomi-sweet.dtb
+            out/ubuntu.img
+            out/manifest.json
+            out/SHA256SUMS
+            out/kernel-manifest.json
+            out/vmlinuz.efi
+          if-no-files-found: error
+          compression-level: 9

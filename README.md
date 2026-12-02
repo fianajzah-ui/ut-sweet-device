@@ -1,181 +1,115 @@
-# UT 24.04 untuk Redmi Note 10 Pro (sweet) — Jalur Termux
+# Ubuntu Touch for Xiaomi Redmi Note 10 Pro (`sweet`)
 
-## Kenapa bisa di Termux (dicek langsung di HP kamu)
+Artifact-only build repository for Ubuntu Touch 24.04 mainline on the Xiaomi
+Redmi Note 10 Pro (`sweet`, SM7150). This repository prepares build outputs;
+it never writes to device partitions.
 
-| Pemeriksaan | Hasil |
+## Official status
+
+**Stage 4D.1 — Kernel Pipeline v7.2: PASS.**
+
+This status applies to the kernel pipeline only. It does **not** mean that
+Ubuntu Touch has booted on the device. See the [status matrix](#status-matrix)
+for the exact boundary.
+
+## Validated kernel inputs and outputs
+
+| Item | Value |
 |---|---|
-| `uname -m` | `aarch64` |
-| Root KernelSU | `su -c id` → `uid=0(root) context=u:r:ksu:s0` |
-| Bootloader | unlocked (`ro.boot.flash.locked=0`) |
-| VNDK | `ro.vndk.version=30` → **Halium 11**, tanpa downgrade A11 |
-| Free space | ~61 GB |
-| Build tools UBports | **ada dukungan native aarch64/musl** (`AARCH64_HOST=true`, `linux_musl-arm64`) → cocok dengan Termux |
-| `mke2fs -d` | berhasil (bisa bikin rootfs.img **tanpa loop mount**) |
-| `mount -o loop` | gagal (I/O error) → makanya pakai `mke2fs -d` |
+| Kernel source | `sm7150-mainline/linux` |
+| Kernel source commit | `fd78d17954a86ea6ceb0c535e618ea129e09f8dd` |
+| Kernel release | `7.1.0-sm7150+` |
+| Config | `configs/kernel/sm7150-ut-v7.2.config` |
+| Config SHA-256 | `c260b3af022f0a6e851bb6706574a82d4eaf482fec3b9277b4d91ca91c2f2527` |
+| Toolchain | Clang, LLD and LLVM `18.1.3` |
+| Build mode | `ARCH=arm64 LLVM=-18 LLVM_IAS=1` |
+| Modules | `893` files with the `.ko.zst` suffix |
+| Workflow source | `.github/workflows/build-kernel-v7.2.yml` |
+| Final successful workflow run | [`46365991798`](https://github.com/fianajzah-ui/ut-sweet-device/actions/runs/46365991798) |
+| Workflow source commit | `97733300eb3d951ea4eedf143fba1bd4c2ad7fef` |
+| Artifact | `ut-sweet-kernel-v7.2-46365991798` |
 
-Kesimpulan: **tidak perlu PC, tidak perlu proot, tidak perlu TWRP.**
-Kernel + image dibangun di GitHub Actions; flash lewat root `dd` di Termux.
+The pipeline builds `Image`, `vmlinuz.efi`, all `dtbs` and `modules` from one
+commit and one config. `modules_install` writes into the same artifact tree.
+`Image.gz` is produced from that `Image` with `gzip -9 -n` and verified by a
+decompression round trip. The pinned config is restored byte-for-byte after
+`make` rewrites compiler metadata; only compiler metadata symbols change in
+the raw build config. The workflow binds commit, config hash, compiler,
+kernel release, module count and vermagic, and output hashes in
+`manifest.json`, then verifies `SHA256SUMS` before the artifact is uploaded.
 
-## 1. Siapkan packages
+Further technical detail is in
+[`docs/kernel/KERNEL_V7_2_PIPELINE.md`](docs/kernel/KERNEL_V7_2_PIPELINE.md).
 
-```bash
-pkg update
-pkg install clang llvm git wget curl jq fakeroot e2fsprogs util-linux ncurses-utils bc bison flex xz-utils python
-```
+## Reference artifact hashes
 
-`clang`, `llvm`, `e2fsprogs`, `util-linux`, `bc`, `bison`, `flex`, `xz-utils`, `python` sudah terpasang.
+The following SHA-256 values were recorded in the Stage 4D.1 report after
+verification of the kernel artifact from workflow run `46360691716`:
 
-## 2. boot.img — SUDAH DIDAPAT (tidak perlu download firmware 7 GB)
-
-Karena HP sudah root KernelSU, `boot.img` di-dump langsung dari partisi:
-
-```bash
-su -c 'dd if=/dev/block/bootdevice/by-name/boot of=$HOME/boot_sweet.img bs=4M'
-python3 $HOME/unpack_bootimg.py --boot_img $HOME/boot_sweet.img --out $HOME/boot_sweet_out
-```
-
-Hasil dump (sudah dipakai di `deviceinfo`):
-
-| Parameter | Nilai |
+| Artifact | SHA-256 |
 |---|---|
-| `boot magic` | `ANDROID!` |
-| kernel size | 14405656 |
-| kernel load address | `0x00008000` |
-| ramdisk load address | `0x01000000` |
-| second load address | `0x00000000` |
-| kernel tags / dtb address | `0x00000100` / `0x001f00000` |
-| page size | `4096` |
-| os version / patch | `13.0.0` / `2023-02` |
-| header version | `2` |
-| dtb size | 344721 |
+| `Image` | `8eb2be27b11d613ef6cd59d6926e67177f91c9f4b6606e19394c1ee2b3b5d032` |
+| `Image.gz` | `cfc8b47f7d6f7ca9b8b72f4b0b8b65970adf6e31fbd869c0c9a9df7d711b2ff1` |
+| `vmlinuz.efi` | `afc247919dc342334debe6bae5412d878b2fb38163558dcda6639704fe4c485b` |
+| `sm7150-xiaomi-sweet.dtb` | `6f7a67ec7542b04b61663c39f318fe4e2c4990703635d16ffe06eef9e11226cb` |
+| `modules.sha256` | `29576f826c6f0bce7d7fd1ee284f4b1051f19e685441d83b451dcbae9e799fd7` |
 
-Boot image: 128 MB, md5 `dbfee80cbd3cb1edb060c21020482262`.
-Cmdline stock dipakai + `console=tty0` + `systemd.unified_cgroup_hierarchy=0`.
-`systempart` sengaja tidak dipakai.
+The sweet DTB hash above is identical to the Stage 4C.3 reference
+(`6f7a67ec…11226cb`). The decoded DTB identifies model `Xiaomi Redmi Note 10
+Pro`, compatible values `xiaomi,sweet` and `qcom,sm7150`, and the v7.2
+firmware prefix `qcom/sm7150/xiaomi/sweet/`.
 
-Defconfig kernel yang benar: **`sweet_user_defconfig`** (ada di repo crdroid branch `11.0-20211214`).
+The `Image` and `vmlinuz.efi` hashes may differ from run to run because the
+kernel `UTS_VERSION` embeds the builder identity (`user@host`), and GitHub
+Actions runners are ephemeral. This is a metadata difference, not a change in
+the pinned source or config. Every run binds its own hashes in that run's
+`manifest.json` and `SHA256SUMS`; those per-run values are authoritative.
 
-## 3. Repositori
+## Status matrix
 
-Semua file port (`deviceinfo`, `halium.config`, script build/flash) juga saya simpan di
-repo milikmu: `https://github.com/fianajzah-ui/ut-sweet-device` (branch `main`).
-Kalau ada yang perlu diperbaiki, edit di sana lalu `git commit` + `git push`.
+| Area | Status | Note |
+|---|---|---|
+| Kernel pipeline v7.2 | **PASS** | Stage 4D.1; workflow run `46365991798` |
+| Kernel artifact audit (4D.2) | NOT STARTED | Planned independent audit of the kernel outputs |
+| Rootfs (4D.3) | NOT READY | Old rootfs lacks `UTROOT`, modules, firmware and DTB integration |
+| CPIO / initramfs | NOT READY | Initramfs has not been rebuilt for the v7.2 artifacts |
+| Kernel cmdline | NOT UPDATED | Still legacy; target is `console=tty0 ro root=LABEL=UTROOT rootfstype=ext4 rootwait init=/init` |
+| Firmware integration | NOT DONE | v7.2 DTS firmware prefix requires rootfs-side work |
+| `boot.img` | NOT REBUILT | Existing `boot.img` has not been replaced |
+| QEMU validation | NOT RUN | No emulation boot has been performed |
+| Flashing | NOT PERFORMED | No device partition has been modified |
+| Boot on device | NOT VERIFIED | No successful Ubuntu Touch boot is claimed |
 
-```bash
-mkdir -p ~/ut-sweet-build && cd ~/ut-sweet-build
-git clone https://gitlab.com/ubports/porting/community-ports/halium-generic-adaptation-build-tools.git tools
-cd tools
-# build.sh akan clone kernel sendiri dari deviceinfo_kernel_source,
-# jadi tidak perlu clone kernel manual ke sini.
-```
+## Roadmap
 
-Fork **sudah dibuat**: `https://github.com/fianajzah-ui/android_kernel_xiaomi_sm6150`
-(dari `crdroidandroid/android_kernel_xiaomi_sm6150`).
+1. **4D.2 — Kernel artifact audit:** independently re-check the kernel
+   manifest, hashes, module tree and DTB identity from the published artifact.
+2. **4D.3 — Rootfs preparation:** prepare a rootfs that matches the v7.2
+   kernel, including modules, firmware, DTB and `UTROOT` labeling.
+3. **4D.4 — Boot integration:** integrate cmdline, initramfs/CPIO and
+   `boot.img` payloads with the audited kernel artifacts.
+4. **4D.5 — Boot validation:** validate the integrated image in a safe,
+   non-destructive environment before any device interaction.
+5. **4D.6 — Hardware bring-up:** only after explicit approval and a
+   documented procedure, bring up the device on hardware.
 
-Clone kerja ada di `~/ut-sweet-kernel/kernel-sm7150` (branch asal `11.0-20211214`,
-sekarang sudah di branch `halium-11-sweet`). Clone disimpan di `$HOME`, bukan di
-`/storage/emulated/0`, karena filesystem sdcard case-insensitive dan bisa merusak
-file kernel yang namanya cuma beda huruf besar/kecil.
-`build.sh` nanti otomatis meng-clone fork ini lagi ke `workdir/downloads/` dari
-`deviceinfo_kernel_source` + `deviceinfo_kernel_source_branch`, jadi commit/push di
-branch `halium-11-sweet` langsung dipakai build.
-Yang sudah dilakukan: `halium.config` disalin ke `arch/arm64/configs/`, branch
-`halium-11-sweet` dibuat, commit `4eac91d62` di-push ke fork.
+## Warning and safety policy
 
-Branch `halium-11-sweet` itulah yang dipakai di `deviceinfo_kernel_source_branch`.
-Kalau nanti ada yang perlu diperbaiki (defconfig, dtb, panel, dll):
+**A passing kernel build does not mean Ubuntu Touch boots.** Stage 4D.1
+proves only that the pinned v7.2 kernel artifacts are internally consistent.
 
-```bash
-cd ~/ut-sweet-kernel/kernel-sm7150
-# edit file yang perlu
-git add <file>
-git commit -m "kernel: perbaikan ..."
-git push
-```
+Do **not** flash the device or modify any partition (`boot`, `dtbo`, `vbmeta`,
+`super`, `system`, `vendor`, `product` or `data`) without a documented
+procedure and explicit approval. This repository is artifact-only and
+contains no flashing step.
 
-Build tools akan otomatis memakai versi terbaru dari branch ini.
+## Reproducing the kernel build
 
-Salin `deviceinfo` **dan** `sweet-stock.dtb` dari folder ini ke root `tools/`
-sebelum build:
+1. Open **Actions → build kernel v7.2 Ubuntu Touch sweet (EFI, no flash) →
+   Run workflow** in this repository.
+2. Download the resulting `ut-sweet-kernel-v7.2-<run_id>` artifact.
+3. Verify it locally:
 
-```bash
-cp ~/ut-sweet-port/deviceinfo ~/ut-sweet-port/sweet-stock.dtb ~/ut-sweet-build/tools/
-```
-
-`deviceinfo_bootimg_prebuilt_dtb="sweet-stock.dtb"` dipakai karena boot header v2
-wajib membawa DTB; memakai DTB stock membuat vendor Android 13 tetap cocok.
-
-Kerangka port Xiaomi Halium 11 untuk referensi:
-`https://gitlab.com/ubports/porting/community-ports/android11/xiaomi-redmi-note-10s/xiaomi-rosemary`
-
-## 4. Build kernel + device tarball
-
-### Cara sekarang: GitHub Actions (build lokal di Termux sudah dihentikan)
-
-Workflow: `.github/workflows/build-sweet.yml`. Jalan otomatis saat `deviceinfo`,
-`sweet-stock.dtb`, script, atau workflow itu sendiri di-push ke `main`, dan bisa juga
-dijalankan manual:
-
-```bash
-gh workflow run build-sweet.yml --repo fianajzah-ui/ut-sweet-device
-gh run list --repo fianajzah-ui/ut-sweet-device --workflow build-sweet.yml
-gh run watch <RUN_ID> --exit-status --repo fianajzah-ui/ut-sweet-device
-```
-
-Artifact berisi `boot.img`, `rootfs.img`, dan `device_sweet.tar.xz`. Download dari
-Termux:
-
-```bash
-gh run download <RUN_ID> -R fianajzah-ui/ut-sweet-device \
-  -D ~/ut-sweet-build/images
-```
-
-Lalu lanjut ke langkah flash di bawah. Kalau kernel perlu diperbaiki, push ke branch
-`halium-11-sweet` lalu jalankan ulang workflow — runner akan mengambil branch terbaru.
-
-### Cara lokal di Termux (opsional, tidak dipakai sekarang)
-
-```bash
-cd ~/ut-sweet-build/tools
-./build.sh -b workdir
-```
-
-Di aarch64, script otomatis memakai clang native arm64 + build-tools `linux_musl-arm64`.
-Hasil: `out/device_sweet.tar.xz` dan `workdir/tmp/partitions/boot.img`.
-
-## 5. Build rootfs.img (tanpa loop mount)
-
-```bash
-cd ~/ut-sweet-port
-chmod +x build-image-termux.sh flash-termux.sh
-./build-image-termux.sh
-```
-
-Script ini mendownload rootfs **24.04-2.x** + Halium GSI **11.0**, menumpuk device tarball,
-lalu membuat `rootfs.img` memakai `mke2fs -d` (teruji di HP kamu).
-
-Hasil: `~/ut-sweet-build/images/boot.img` dan `rootfs.img`.
-
-## 6. Flash dari Termux
-
-```bash
-./flash-termux.sh
-```
-
-Script hanya menimpa `boot` dan menulis `/data/ubuntu.img`.
-`system`, `vendor`, `product` Android **tidak disentuh** — jadi jalur kembali masih ada.
-
-## 7. Kalau belum boot
-
-- Cek `dmesg | tail` lewat `su`.
-- Pastikan boot.img < 128 MB (ukuran partisi boot kamu `134217728` byte).
-- Pastikan `console=tty0` masih ada di cmdline.
-- Kalau bootloader menolak os-version, coba `deviceinfo_bootimg_os_version="13"` (dari boot.img stok) lalu build ulang.
-- Patch khusus sweet (vibrator aw8624, cutout, baterai) ada di
-  `https://github.com/CraftParking/ubuntu-touch-sweetin` — tapi itu untuk UT 16.04/Unity8,
-  harus disesuaikan ke Lomiri 24.04.
-
-## Referensi
-
-- https://docs.ubports.com/en/latest/porting/build_and_boot/standalone_kernel_build.html
-- https://docs.ubports.com/en/latest/porting/build_and_boot/standalone_kernel_install.html
+   ```sh
+   sha256sum --check SHA256SUMS
+   ```

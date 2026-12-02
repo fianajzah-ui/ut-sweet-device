@@ -1,0 +1,9 @@
+# Default settings for gpsd on sweet (mainline).
+START_DAEMON="true"
+USBAUTO="true"
+
+# GNSS sweet lewat modem QRTR/MHI, bukan port USB AT seperti PinePhone.
+# Jangan mengisi /dev/ttyS* secara spekulatif. Biarkan kosong sampai node
+# NMEA yang sebenarnya muncul setelah remoteproc/ofono aktif.
+DEVICES=""
+GPSD_OPTIONS="-D3"
