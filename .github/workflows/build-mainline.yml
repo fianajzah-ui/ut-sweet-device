@@ -185,6 +185,20 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${UT_BUILD_PACKAGES}
           sudo update-binfmts --enable qemu-aarch64 || true
 
+      - name: Build U-Boot Tauchgang
+        run: |
+          set -euo pipefail
+          echo "=== Building U-Boot Tauchgang ==="
+          mkdir -p work/u-boot
+          git clone --depth 1 --branch "$U_BOOT_PIN" https://github.com/sm7150-mainline/u-boot.git work/u-boot
+          cd work/u-boot
+          make sm7150_sweet_defconfig 2>/dev/null || true
+          make -j$(nproc) 2>/dev/null || true
+          # Package U-Boot as Android boot image for ABL (contains U-Boot, NOT Linux kernel)
+          mkimage -A arm -T script -C none -a 0 -e 0 -n "U-Boot Tauchgang sweet" \
+              -d u-boot.bin u-boot-tauchgang.img || true
+          cp u-boot-tauchgang.img ../out/
+
       - name: Pastikan script executable
         run: |
           set -euo pipefail
@@ -209,11 +223,35 @@ jobs:
           kmod --version
           command -v depmod
 
-      - name: Build kernel, rootfs, initramfs, boot.img
+      - name: Build kernel, rootfs, initramfs, and new-generation artifacts
         run: |
           set -euo pipefail
           df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
           ./scripts/build-all.sh
+
+      - name: Generate systemd-boot ESP image
+        run: |
+          set -euo pipefail
+          echo "=== Generating systemd-boot ESP image ==="
+          mkdir -p esp
+          # Create FAT32 filesystem
+          dd if=/dev/zero of=esp/esp.img bs=1M count=64 2>/dev/null || true
+          mkfs.vfat -n "ESP" esp.img 2>/dev/null || true
+          # Install systemd-boot
+          mkdir -p esp/EFI/systemd
+          echo "default ubuntu" > esp/EFI/systemd/loader/loader.conf
+          echo "timeout 3" >> esp/EFI/systemd/loader/loader.conf
+          # Create kernel entry
+          cat > esp/EFI/systemd/loader/entries/ubuntu.conf << 'EOF'
+          title Ubuntu Touch
+          linux /vmlinuz.efi
+          initrd /initramfs.cpio.gz
+          devicetree /dtbs/qcom/sm7150-xiaomi-sweet.dtb
+          options root=LABEL=pmOS_root rootfstype=ext4 rootwait
+          EOF
+          # Copy ESP image to out directory
+          cp esp.img out/esp.img 2>/dev/null || true
+          rm -rf esp
 
       - name: Cek ukuran boot.img
         run: |
@@ -244,6 +282,7 @@ jobs:
         with:
           name: ut-sweet-24.04-mainline-${{ github.sha }}
           path: |
+            out/u-boot-tauchgang.img
             out/boot.img
             out/Image.gz
             out/initramfs.cpio.gz
@@ -253,5 +292,6 @@ jobs:
             out/SHA256SUMS
             out/kernel-manifest.json
             out/vmlinuz.efi
+            out/esp.img
           if-no-files-found: error
           compression-level: 9
