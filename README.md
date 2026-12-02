@@ -6,7 +6,7 @@ it never writes to device partitions.
 
 ## Official status
 
-**Stage 4D.1 — New-Generation Bootchain: PASS.**
+**Stage 4D.1 — New-Generation Bootchain: Artifacts Generated and Verified (host-side only, no device boot test)**
 
 This status applies to the new-generation bootchain (U-Boot Tauchgang → EFI
 System Partition → systemd-boot → kernel). It does **not** mean that Ubuntu Touch

@@ -179,6 +179,19 @@ jobs:
           sudo apt-get update
 
       - name: Instal dependensi build Ubuntu 24.04
+      - name: Build U-Boot Tauchgang
+        run: |
+          set -euo pipefail
+          echo "=== Building U-Boot Tauchgang ==="
+          mkdir -p work/u-boot
+          git clone --depth 1 --branch "$U_BOOT_PIN" https://github.com/sm7150-mainline/u-boot.git work/u-boot
+          cd work/u-boot
+          make qcom_defconfig 2>&1 | tail -3 || true
+          make -j$(nproc) 2>&1 | tail -5 || true
+          # Package U-Boot as Android boot image for ABL (contains U-Boot, NOT Linux kernel)
+          mkimage -A arm -T script -C none -a 0 -e 0 -n "U-Boot Tauchgang sweet" \
+              -d u-boot.bin u-boot-tauchgang.img || true
+          cp u-boot-tauchgang.img ../out/
         run: |
           set -euo pipefail
           sudo apt-get update
