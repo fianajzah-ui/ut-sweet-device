@@ -78,11 +78,19 @@ try_parts="/dev/disk/by-partlabel/userdata /dev/disk/by-partlabel/system* /dev/m
 
 | Concept | Physical partition | Filesystem | Label | Subpartition | Image file | Device-mapper |
 |---|---|---|---|---|---|---|
-| `pmOS_boot` | Created by `mkinitfs` at install | ext2 / vfat | `pmOS_i_boot` / `pmOS_inst_boot` / `pmOS_boot` | — | — | — |
+| `pmOS_boot` | Creation/allocation **not proven** from read-only source; label discovered via `blkid --label` during boot | ext2 / vfat | `pmOS_i_boot` / `pmOS_inst_boot` / `pmOS_boot` | — | — | — |
 | `pmOS_root` | Discovered inside `userdata` or separate | ext4 / f2fs / btrfs / crypto_LUKS | `pmOS_install` / `pmOS_root` / `crypto_LUKS` | Possible (subpartition of `userdata`) | Possible (raw image) | `/dev/mapper/root` if LUKS |
 | `userdata` | Android partition (`/dev/sda34` local-proj) | F2FS + FBE/dm-41 (Android) | — | — | — | — |
 
-**Critical:** `pmOS_root` inside `userdata` is **not proven** for `sweet`. The initramfs discovery mechanism supports multiple paths, and no on-device `blkid` verification exists.
+**`pmOS_boot` creation process**: The source does not prove which component creates/allocates the boot partition, formats its filesystem, assigns its label, or populates its contents. `postmarketos-mkinitfs` `mkinitfs` generates the `boot.img` content via `mkbootimg` (header v2, kernel+initramfs+DTB), but the **partition creation, formatting, and label assignment** during installation are not source-proven in the read-only audit. The installer scripts (outside the read-only scope) may perform these actions. Status: **UNPROVEN** for the creation process details; the **boot partition discovery** mechanism in `find_boot_partition` is PROVEN from source.
+
+**Critical:** The exact physical location of `pmOS_root` on `xiaomi-sweet` remains **UNPROVEN**. The initramfs `find_root_partition` supports multiple discovery mechanisms; `userdata` is one possible storage context considered, but not the presumed location. Possible layouts must remain distinguished:
+- Direct filesystem on a physical partition.
+- A subpartition inside another partition.
+- A device-mapper/LUKS mapping (`/dev/mapper/root`).
+- An image-backed filesystem, if supported by the selected snapshot.
+
+No layout is claimed as the actual `sweet` installation layout without direct device evidence.
 
 ---
 
@@ -133,7 +141,7 @@ try_parts="/dev/disk/by-partlabel/userdata /dev/disk/by-partlabel/system* /dev/m
 | `boot` | Android boot slot; holder `boot.img` v2; kernel+initramfs+DTB; `fastboot flash boot` | `deviceinfo_flash_method=fastboot`; `mkbootimg` header v2; `deviceinfo_flash_fastboot_partition_kernel=boot` default | **PROVEN-local** format & partition; `pmOS_boot` distinct UNPROVEN |
 | `dtbo` | Android device-tree overlay; `dtbo.img`; backup optional; no erase now | `pm-src` `deviceinfo_flash_fastboot_partition_dtbo="dtbo"`; `recovery_dtbo_size=0` stock boot; `qcdt=false` `dtb_second=false`; separate `dtb` in boot.img | **UNPROVEN** erase required for `xiaomi-sweet`; **backup PROVEN**; **no erase now** |
 | `vbmeta` | Android Verified Boot; `vbmeta.img`; backup; no erase/write | `pm-src` `deviceinfo_flash_fastboot_partition_vbmeta="vbmeta"`; community `--disable-verity --disable-verification flash vbmeta`; `pm-master` no field | **UNPROVEN** for `xiaomi-sweet`; **backup PROVEN**; **no write/erase now** |
-| `super` | Android dynamic partitions: `system`, `vendor`, `product`, `odm`, `system_ext`, `metadata`, `userdata`; `deviceinfo_super_partitions="/dev/sda25"` | `deviceinfo_super_partitions="/dev/sda25"` `pm-master`; `make-dynpart-mappings`; `mount_subpartitions` | **PROVEN-local** `super` exists; exact inner partitions **UNPROVEN**; **no format** |
+| `super` | Android dynamic partitions: `system`, `vendor`, `product`, `odm`, `system_ext`, `metadata`, `userdata`; `deviceinfo_super_partitions="/dev/sda25"` | `deviceinfo_super_partitions="/dev/sda25"` `pm-master`; `make-dynpart-mappings`; `mount_subpartitions` | **PROVEN-local** the source value `deviceinfo_super_partitions="/dev/sda25"` is set; **does not independently prove** the live physical partition map or the internal layout of `super` (system/vendor/product/odm/system_ext/metadata). Exact inner partitions **UNPROVEN**; **no format** |
 | `userdata` | Android userdata; holds `pmOS_root` (subpartition or fs) + `pmOS_boot`; `deviceinfo_flash_fastboot_partition_rootfs` **not explicit** in `xiaomi-sweet` deviceinfo | `deviceinfo_flash_fastboot_partition_rootfs` **not present** in `pm-master`/`pm-src` `xiaomi-sweet` deviceinfo (DEFAULT per reference, not proven from source); `docs/02` `userdata /dev/sda34` F2FS+FBE/dm-41; `mount_subpartitions` tries `userdata` label | **CONDITIONAL** (default not proven from `xiaomi-sweet` deviceinfo); mechanism PROVEN in initramfs; exact mapping UNPROVEN |
 | `metadata` | Android metadata encryption; `dm-41`; separate from `userdata` | `docs/02` `metadata /dev/block/sda21` F2FS inlinecrypt; not pmOS format; preserve until explicit later | **PROVEN-local** as Android partition; **pmOS relation UNPROVEN**; **no erase/write** |
 | `recovery` | Android recovery image; `recovery_dump.img` (sha256 `4efe9045...`); not pmOS | `/storage/emulated/0/Download/recovery_dump.img` md5/sha256/sha512 verified; `ANDROID!` magic not confirmed directly but stock baseline | **PROVEN-local** as stock baseline; **not pmOS** |
@@ -177,7 +185,7 @@ try_parts="/dev/disk/by-partlabel/userdata /dev/disk/by-partlabel/system* /dev/m
 **CONDITIONAL.**
 
 - `pm-master` `device-xiaomi-sweet` + `linux-postmarketos-qcom-sm7150` + `postmarketos-mkinitfs` + `postmarketos-initramfs` shows a **valid pmOS installation path** for `sweet`: `fastboot` → `boot` partition (Android `boot.img` v2) → `initramfs` → `pmOS_boot` discovery → `pmOS_root` discovery inside `userdata` → `switch_root /sysroot /sbin/init`.
-- **No U-Boot, no EFI, no microSD required** — confirmed from `deviceinfo` and initramfs source.
+- **The selected "xiaomi-sweet" deviceinfo and examined installation path use fastboot and an Android boot image v2. No U-Boot or EFI stage was identified in this selected path.** Do not generalize this into a claim that no alternative boot method exists. microSD not required per `deviceinfo_external_storage=true` and audit scope.
 - **`deviceinfo_flash_fastboot_partition_rootfs=userdata` is NOT explicitly set** in `xiaomi-sweet` deviceinfo (neither `pm-master` nor `pm-src`). It is a **DEFAULT per official deviceinfo reference**, but **not proven from `xiaomi-sweet` source**. Mark CONDITIONAL.
 - **Exact physical partition map** (`sde49`, `sda34`, etc.) from local `docs/02` is **UNPROVEN** without on-device `blkid`/`fastboot` read.
 - **`pmOS_root` and `pmOS_boot` exact physical partitions** are **UNPROVEN** for `sweet` without device interaction.
@@ -192,16 +200,16 @@ try_parts="/dev/disk/by-partlabel/userdata /dev/disk/by-partlabel/system* /dev/m
 
 ---
 
-## 8. Storage and GitHub
+## 8. GitHub publication
 
-**Report path:** `/storage/emulated/0/Download/docs/audits/MAP-07-PARTITION-AND-INSTALLER-AUDIT.md`
+**Repository:** `fianajzah-ui/ut-sweet-device`
+**Branch:** `main`
+**Remote URL:** `https://github.com/fianajzah-ui/ut-sweet-device.git`
+**MAP-07 publication commit:** `bd30b90` — "docs: add MAP-07 partition and installer audit"
+**Report path:** `docs/audits/MAP-07-PARTITION-AND-INSTALLER-AUDIT.md`
+**Publication status:** SUCCESS — report pushed to the user-owned GitHub repository.
 
-**Git repo status:**
-- `pm-master` repo: `master` branch, clean working tree, `origin` = `https://github.com/sm7150-mainline/pmaports.git`
-- Top-level `ut-mainline-sweet`: **not a git repo** (cross-filesystem boundary on Android)
-- Sub-repos: `pm-src/.git`, `pmaports-src/.git`, `ci-src/.git`, `ut-build-tools/.git`
-
-**Since the top-level directory is not a git repo, the report is created as a standalone file** at the path above. No commit/push performed (would fail outside git repo). The results are displayed directly in the OpenCode terminal as required.
+The original MAP-06 audit investigation was read-only and did not perform Git operations; the publication step moves the documented findings to the user's repository for record-keeping.
 
 **Verdict keseluruhan:** CONDITIONAL — pmOS `sweet` installation path proven as a valid chain from `fastboot` through initramfs, but exact partition mappings, `deviceinfo_flash_fastboot_partition_rootfs` explicit setting, and physical partition table verification require on-device inspection not performed in this read-only audit.
 
