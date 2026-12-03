@@ -115,3 +115,12 @@ Tidak ada `fastboot`/`edl`/`lpd`/`dd of=/dev/...`/`mke2fs /dev/...`. Tidak
 menulis partisi `boot`,`init_boot`,`vendor_boot`,`dtbo`,`vbmeta`,`super`,
 `system`,`vendor`,`product`,`odm`,`userdata`,... Tidak ada penulisan partisi,
 tidak flash, tidak uji device. Lihat `docs/00-KEBIJAKAN-TIDAK-FLASH.md`.
+
+## Native mainline — NO HALIUM (MAP-01 … MAP-10 published)
+
+Proyek ini menggunakan **native Ubuntu Touch mainline kernel v7.2** tanpa **Halium**. Target bootchain `ABL → Android boot.img → Kernel v7.2 → Native Ubuntu Touch Initramfs → Dynamic Partition Discovery → LP Parser → Device Mapper → UTROOT → switch_root → Ubuntu Touch`. Status **PARTIALLY INTEGRATED**; **belum ada runtime boot Ubuntu Touch yang berhasil diverifikasi**; Device Mapper executor **not implemented**; UTROOT/rootfs **not created & unverified**. Kernel v7.2 + pins **tidak diubah** (`fd78d179…`,`c260b3af…`,LLVM18.1.3,`7.1.0-sm7150+`,`BOOT_*`,U-Boot `f8c04469…`,systemd `db11bab…`). **no Halium.**
+
+- Source native LP parser: [`native/lp-parser/`](native/lp-parser/) (C99; own SHA-256; no `liblp`/`libdevmapper`/`dmsetup`/Android/Halium; no DM executor; **MAP-09 `PASS` 160/160 synthetic, ASan/UBSan**; **MAP-10 `PARTIALLY INTEGRATED`**).
+- Docs: [`docs/architecture/`](docs/architecture/), [`docs/bootchain/`](docs/bootchain/), [`docs/dynamic-partitions/`](docs/dynamic-partitions/), [`docs/lp-parser/`](docs/lp-parser/), [`docs/initramfs/`](docs/initramfs/), **[`docs/audit/`](docs/audit/)** (MAP-01…MAP-10 reports).
+- Stock sweet: `qcom,sdmmagpie`; LP **sweet super verified** `system/vendor/product/odm/system_ext/mi_ext` + `qti_dynamic_partitions`; no A/B; no `userdata`-root; no microSD. `boot-current` AVB `boot` mismatch **BLOCKED**; stock zip `boot.img` `boot`-digest verified; no AVB change. No Halium. No firmware images committed.
+
