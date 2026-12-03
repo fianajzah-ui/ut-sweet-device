@@ -1,5 +1,7 @@
 # Ubuntu Touch mainline — Xiaomi Redmi Note 10 Pro (`sweet`)
 
+> **Status:** Native Mainline, **NO HALIUM**; canonical `ext4`+`LABEL=UTROOT`. **Belum ada runtime boot Ubuntu Touch yang diverifikasi.** Lihat [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md), [`docs/BOOT-ARCHITECTURE.md`](docs/BOOT-ARCHITECTURE.md), [`docs/audit/`](docs/audit/).
+
 Repositori **artifact-only** untuk membangun **Ubuntu Touch** dengan kernel
 **mainline v7.2** pada **Xiaomi Redmi Note 10 Pro `sweet`**. Chipset:
 **Snapdragon 732G / SM7150-AC**. Repositori ini **hanya menghasilkan artifact
