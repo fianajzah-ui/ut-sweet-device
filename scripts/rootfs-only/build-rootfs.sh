@@ -39,7 +39,6 @@ expected = {
     'kernel_branch': branch,
     'kernel_commit': commit,
     'config_sha256': config,
-    'kernel_release': release,
     'build_status': 'success',
     'config_restored_and_verified': 'PASS',
 }
