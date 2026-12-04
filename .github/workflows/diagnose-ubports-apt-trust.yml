@@ -1,0 +1,105 @@
+name: diagnose UBports APT trust path (read-only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      UBPORTS_KEYRING_SOURCE: https://repo.ubports.com/keyring.gpg
+      UBPORTS_KEYRING_FINGERPRINT: A8DF67CB20262175118B863720049BF75A816E99
+      UBPORTS_REPO: http://repo.ubports.com/
+      UBPORTS_SUITE: 24.04-2.x
+      UBPORTS_COMPONENTS: main
+    steps:
+      - name: Checkout repository (no kernel or artifacts)
+        uses: actions/checkout@v4
+
+      - name: Install diagnostic host tools only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test "$(dpkg --print-architecture)" = amd64
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            mmdebstrap qemu-user-static binfmt-support arch-test uidmap \
+            gpgv gnupg curl ca-certificates tar coreutils findutils diffutils binutils strace
+          test "$(mmdebstrap --version | awk 'NR==1 {print $2}')" = 1.4.3-6
+          test "$(gpgv --version | awk 'NR==1 {print $3}')" = 2.4.4
+
+      - name: Run isolated diagnostic A/B; no rootfs/artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP="$RUNNER_TEMP/map40-ubports-apt-trust"
+          KEYRING="$TMP/ubports.gpg"
+          UBPORTS_LIST="$TMP/ubports.list"
+          DIAGNOSTIC="$GITHUB_WORKSPACE/scripts/rootfs-only/diagnose-ubports-apt-trust.sh"
+          mkdir -p "$TMP"
+          chmod +x "$DIAGNOSTIC"
+          curl -fsSL -o "$KEYRING" "$UBPORTS_KEYRING_SOURCE"
+          test -s "$KEYRING"
+          chmod 0644 "$KEYRING"
+          KEYRING_SHA256=$(sha256sum "$KEYRING" | awk '{print $1}')
+          printf 'SOURCE_KEYRING_SIZE=%s SOURCE_KEYRING_SHA256=%s\n' "$(stat -c %s "$KEYRING")" "$KEYRING_SHA256"
+          GNUPGHOME="$TMP/source-gnupg"
+          mkdir -p "$GNUPGHOME"
+          chmod 0700 "$GNUPGHOME"
+          gpg --batch --no-options --no-default-keyring --homedir "$GNUPGHOME" --with-colons --show-keys "$KEYRING" \
+            | awk -F: '$1=="fpr"{print $10}' | tee "$TMP/source-fingerprints.txt" \
+            | grep -Fxq "$UBPORTS_KEYRING_FINGERPRINT"
+          printf 'SOURCE_FINGERPRINT_PIN=PASS\n'
+
+          run_diagnostic() {
+            LABEL=$1
+            MODE=$2
+            OUT="$TMP/$LABEL.output"
+            LOG="$TMP/$LABEL.mmdebstrap.log"
+            TRACE="$TMP/$LABEL.execve.log"
+            LIST="$TMP/$LABEL.ubports.list"
+            if [ "$MODE" = signed-by ]; then
+              printf 'deb [signed-by=/etc/apt/trusted.gpg.d/ubports.gpg] %s %s %s\n' \
+                "$UBPORTS_REPO" "$UBPORTS_SUITE" "$UBPORTS_COMPONENTS" > "$LIST"
+            else
+              printf 'deb %s %s %s\n' "$UBPORTS_REPO" "$UBPORTS_SUITE" "$UBPORTS_COMPONENTS" > "$LIST"
+            fi
+            printf '\n===== TEST %s MODE=%s =====\n' "$LABEL" "$MODE"
+            printf 'SOURCE_LIST='; cat "$LIST"
+            RC=0
+            DIAGNOSTIC_TAG="$LABEL" UBPORTS_KEYRING_HOST="$KEYRING" DIAGNOSTIC_TMP="$TMP" \
+            strace -f -e trace=execve,openat,access,setuid,setgid,setreuid,setregid,setresuid,setresgid -s 4096 -o "$TRACE" \
+              mmdebstrap \
+                --mode=unshare \
+                --format=null \
+                --architectures=arm64 \
+                --variant=minbase \
+                --components="$UBPORTS_COMPONENTS" \
+                --skip=setup/mknod,tar-in/mknod,chroot/mount/dev \
+                --setup-hook="mkdir -p \"\$1/etc/apt/trusted.gpg.d\"" \
+                --setup-hook="copy-in $KEYRING /etc/apt/trusted.gpg.d" \
+                --setup-hook="chmod 0644 \"\$1/etc/apt/trusted.gpg.d/ubports.gpg\"" \
+                --setup-hook="$DIAGNOSTIC" \
+                noble "$OUT" \
+                http://ports.ubuntu.com/ubuntu-ports \
+                "$LIST" \
+              > "$LOG" 2>&1 || RC=$?
+            printf '%s\n' '--- complete mmdebstrap output (stderr+stdout) ---'
+            cat "$LOG"
+            printf 'MMDEBSTRAP_EXIT=%s\n' "$RC"
+            printf '%s\n' '--- complete execve trace ---'
+            cat "$TRACE" 2>&1 || true
+            printf '%s\n' '--- gpgv-related execve records (additional filtered view; full trace above retained) ---'
+            grep -F 'gpgv' "$TRACE" 2>&1 || true
+            printf '%s\n' '--- signature result records from mmdebstrap output ---'
+            grep -E 'NO_PUBKEY|BADSIG|EXPKEYSIG|REVKEYSIG|GPG error|not signed|InRelease' "$LOG" 2>&1 || true
+          }
+
+          run_diagnostic A signed-by
+          run_diagnostic B trusted-gpg-d
+          printf '%s\n' 'DIAGNOSTIC_ONLY=PASS; no rootfs, no package UT install, no mke2fs, no mknod, no artifact; overall mmdebstrap signature status above'
