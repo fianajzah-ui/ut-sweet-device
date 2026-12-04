@@ -113,7 +113,7 @@ gpg --batch --no-options --no-default-keyring --homedir "$GNUPGHOME" --with-colo
     | awk -F: '$1 == "fpr" { print $10 }' \
     | grep -Fxq "$UBPORTS_KEYRING_FINGERPRINT"
 UBPORTS_SOURCES="$SCRATCH/ubports.list"
-printf '%s\n' 'deb [signed-by=/etc/apt/trusted.gpg.d/ubports.gpg] https://repo2.ubports.com/ 24.04-2.x main' > "$UBPORTS_SOURCES"
+printf 'deb [signed-by=%s] https://repo2.ubports.com/ 24.04-2.x main\n' "$KEYRING" > "$UBPORTS_SOURCES"
 
 PACKAGES=(
     ubuntu-touch-mainline ubuntu-touch-core-mainline ubuntu-minimal
@@ -135,6 +135,7 @@ mmdebstrap \
     --setup-hook='mkdir -p "$1/etc/apt/trusted.gpg.d"' \
     --setup-hook="copy-in $KEYRING /etc/apt/trusted.gpg.d" \
     --setup-hook='chmod 0644 "$1/etc/apt/trusted.gpg.d/ubports.gpg"' \
+    --customize-hook="sed -i 's|signed-by=$KEYRING|signed-by=/etc/apt/trusted.gpg.d/ubports.gpg|g' \"$1/etc/apt/sources.list\"" \
     noble "$TARBALL" \
     http://ports.ubuntu.com/ubuntu-ports \
     "$UBPORTS_SOURCES"
