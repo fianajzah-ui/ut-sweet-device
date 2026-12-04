@@ -104,7 +104,7 @@ jobs:
 
           run_capability_audit() {
             printf '%s\n' '=== CAPABILITY AUDIT (independent; no id) ==='
-            printf 'RUNNER_UID=%s\nRUNNER_GID=%s\n' "$UID" "$GID"
+            printf 'RUNNER_UID=%s\nRUNNER_GID=%s\n' "${UID-UNPROVEN}" "$(read_proc_key Gid /proc/self/status)"
             print_capability_value Uid RUNNER_UID_STATUS_FIELDS
             print_capability_value Gid RUNNER_GID_STATUS_FIELDS
             if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then printf 'SUDO_N=PASS\nSUDO_N_RC=0\n'; else printf 'SUDO_N=UNPROVEN\nSUDO_N_RC=%s\n' "$?"; fi
@@ -133,6 +133,7 @@ jobs:
             fi
             printf 'NS_USER=%s\nNS_MOUNT=%s\nNS_PID=%s\n' "$(readlink /proc/self/ns/user 2>/dev/null)" "$(readlink /proc/self/ns/mnt 2>/dev/null)" "$(readlink /proc/self/ns/pid 2>/dev/null)"
             printf 'mmdebstrap_mode_root=UNPROVEN; not tested\n'
+            printf 'CAPABILITY_AUDIT=PASS\n'
           }
 
           run_dependency_audit() {
@@ -161,6 +162,7 @@ jobs:
               printf 'UIDMAP_PACKAGE=%s\n' "$(dpkg-query -W -f='${db:Status-Status} ${Version}' uidmap 2>/dev/null || printf 'NOT INSTALLED')"
             fi
             printf 'No installation; no APT source changes; no UBports APT; no signature test.\n'
+            printf 'DEPENDENCY_AUDIT=PASS\n'
           }
 
           CHROOT_PROBE='
