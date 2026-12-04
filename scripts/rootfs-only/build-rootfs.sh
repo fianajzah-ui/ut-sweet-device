@@ -100,7 +100,10 @@ command -v dpkg-query
 
 # Pinned Ubuntu noble + UBports 24.04-2.x sources and UBports keyring. Do not weaken apt signature checks.
 command -v sha256sum
-KEYRING="$SCRATCH/ubports.gpg"
+KEYRING_DIR="$(mktemp -d /tmp/ubports-keyring.XXXXXX)"
+trap 'rm -rf -- "$KEYRING_DIR" "$SCRATCH"' EXIT
+chmod 0755 "$KEYRING_DIR"
+KEYRING="$KEYRING_DIR/ubports.gpg"
 KEYRING_IN_CHROOT=/etc/apt/trusted.gpg.d/ubports.gpg
 KEYRING_SOURCE=https://repo2.ubports.com/keyring.gpg
 UBPORTS_KEYRING_FINGERPRINT=A8DF67CB20262175118B863720049BF75A816E99
@@ -125,7 +128,7 @@ KEYRING_SHA256_BEFORE="$(sha256sum "$KEYRING" | cut -d' ' -f1)"
 namei -l "$KEYRING"
 namei_rc=$?
 printf 'NAMEI_RC=%s\n' "$namei_rc"
-runuser -u _apt -- test -r "$KEYRING"
+sudo -u _apt -- test -r "$KEYRING"
 read_rc=$?
 printf 'APT_READ_RC=%s\n' "$read_rc"
 DIAG_DIR="$(mktemp -d)"
@@ -139,10 +142,10 @@ printf 'CURL_RC=%s\n' "$curl_rc"
 gpgv_rc=NOT_RUN
 if [ "$curl_rc" -eq 0 ]; then
     chmod 0644 "$INRELEASE"
-    runuser -u _apt -- test -r "$INRELEASE"
+    sudo -u _apt -- test -r "$INRELEASE"
     inrelease_read_rc=$?
     printf 'INRELEASE_APT_READ_RC=%s\n' "$inrelease_read_rc"
-    runuser -u _apt -- gpgv --keyring "$KEYRING" "$INRELEASE" >/dev/null 2>"$GPGV_STDERR"
+    sudo -u _apt -- gpgv --keyring "$KEYRING" "$INRELEASE" >/dev/null 2>"$GPGV_STDERR"
     gpgv_rc=$?
 fi
 printf 'GPGV_RC=%s\n' "$gpgv_rc"
