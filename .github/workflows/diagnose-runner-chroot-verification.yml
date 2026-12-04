@@ -16,199 +16,420 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Independent scratch chroot probe, scratch mount, dependencies, capabilities
-        shell: bash
+        shell: bash {0}
         run: |
           set -uo pipefail
-          printf '%s\n' '=== CAPABILITY AUDIT ==='
-          printf 'HEAD='; git rev-parse HEAD 2>&1 || true
-          printf 'BRANCH='; git branch --show-current 2>&1 || true
-          printf 'UNAME='; uname -a 2>&1 || true
-          printf 'RUNNER_UID_GID='; id 2>&1 || true
-          printf 'RUNNER_UID='; id -u 2>&1 || true
-          printf 'RUNNER_GID='; id -g 2>&1 || true
-          SUDO_N_RC=0
-          if command -v sudo >/dev/null 2>&1; then sudo -n true 2>&1 || SUDO_N_RC=$?; else SUDO_N_RC=127; fi
-          printf 'SUDO_N_TRUE_RC=%s\n' "$SUDO_N_RC"
-          if [ "$SUDO_N_RC" -eq 0 ]; then
-            sudo -n id 2>&1 || true
-            sudo -n sh -c 'printf "SUDO_UID="; id -u; printf "SUDO_GID="; id -g' 2>&1 || true
-          fi
-          printf '%s\n' '--- current process capabilities ---'
-          grep -E '^(CapInh|CapPrm|CapEff|CapBnd|CapAmb|NoNewPrivs|Seccomp):' /proc/self/status 2>&1 || true
-          printf '%s\n' '--- sudo process capabilities ---'
-          if [ "$SUDO_N_RC" -eq 0 ]; then sudo -n sh -c 'grep -E "^(CapInh|CapPrm|CapEff|CapBnd|CapAmb|NoNewPrivs|Seccomp):" /proc/self/status' 2>&1 || true; fi
-          CAPEFF=$(awk '/^CapEff:/ {print $2}' /proc/self/status 2>/dev/null)
-          CAPBND=$(awk '/^CapBnd:/ {print $2}' /proc/self/status 2>/dev/null)
-          if command -v capsh >/dev/null 2>&1; then
-            printf 'CURRENT_CAP_EFFECTIVE='; capsh --decode="$CAPEFF" 2>&1 || true; printf '\n'
-            printf 'CURRENT_CAP_BOUNDING='; capsh --decode="$CAPBND" 2>&1 || true; printf '\n'
-            if capsh --decode="$CAPEFF" 2>/dev/null | grep -qw cap_sys_admin; then printf 'CAP_SYS_ADMIN=PRESENT_CURRENT\n'; else printf 'CAP_SYS_ADMIN=NOT_PRESENT_CURRENT\n'; fi
-            if capsh --decode="$CAPEFF" 2>/dev/null | grep -qw cap_sys_chroot; then printf 'CAP_SYS_CHROOT=PRESENT_CURRENT\n'; else printf 'CAP_SYS_CHROOT=NOT_PRESENT_CURRENT\n'; fi
-            if [ "$SUDO_N_RC" -eq 0 ]; then sudo -n capsh --print 2>&1 || true; fi
-          fi
-          printf 'NS_USER='; readlink /proc/self/ns/user 2>&1 || true
-          printf 'NS_MOUNT='; readlink /proc/self/ns/mnt 2>&1 || true
-          printf 'NS_PID='; readlink /proc/self/ns/pid 2>&1 || true
+          set +e
+          # No global set -e: every independent probe records its own status and execution continues.
 
-          printf '%s\n' '=== DEPENDENCY AVAILABILITY (no installation, no mmdebstrap execution) ==='
-          for pkg in mmdebstrap gpgv qemu-user-static binfmt-support uidmap; do
-            printf 'PACKAGE=%s\n' "$pkg"
-            if command -v dpkg-query >/dev/null 2>&1; then
-              dpkg-query -W -f='DPKG_STATUS=${db:Status-Status} DPKG_VERSION=${Version}\n' "$pkg" 2>&1 || printf 'PACKAGE_STATUS=NOT INSTALLED\n'
-            fi
-          done
-          for tool in mmdebstrap gpgv qemu-user-static newuidmap newgidmap chroot mount umount findmnt; do
-            if command -v "$tool" >/dev/null 2>&1; then printf 'COMMAND_%s=%s\n' "$tool" "$(command -v "$tool")"; else printf 'COMMAND_%s=NOT INSTALLED\n' "$tool"; fi
-          done
-          if command -v dpkg-query >/dev/null 2>&1; then
-            printf 'QEMU_STATIC_PACKAGE='; dpkg-query -W -f='${db:Status-Status} ${Version}' qemu-user-static 2>&1 || printf 'NOT INSTALLED'; printf '\n'
-            printf 'BINFMT_PACKAGE='; dpkg-query -W -f='${db:Status-Status} ${Version}' binfmt-support 2>&1 || printf 'NOT INSTALLED'; printf '\n'
-            printf 'UIDMAP_PACKAGE='; dpkg-query -W -f='${db:Status-Status} ${Version}' uidmap 2>&1 || printf 'NOT INSTALLED'; printf '\n'
-          fi
-          if command -v gpgv >/dev/null 2>&1; then gpgv --version 2>&1 | head -n 1 || true; fi
-          if command -v qemu-aarch64-static >/dev/null 2>&1; then qemu-aarch64-static --version 2>&1 | head -n 1 || true; else printf 'QEMU_AARCH64_STATIC=NOT INSTALLED\n'; fi
-          printf '%s\n' 'No package installation; no Ubuntu repository changes; no mmdebstrap; no UBports APT; no mknod/mkfs/mke2fs; no rootfs; no physical device.'
+          print_file() {
+            local file=$1 line=
+            [ -f "$file" ] || return 0
+            while IFS= read -r line || [ -n "$line" ]; do printf '%s\n' "$line"; done < "$file"
+          }
 
-          printf '%s\n' '=== ISOLATED SCRATCH CHROOT PROBE; no mknod ==='
-          SCRATCH=$(mktemp -d "${RUNNER_TEMP}/map40m.XXXXXX")
-          MOUNTED=0
-          MOUNT_RC=125
-          UMOUNT_RC=125
-          CLEANUP_RC=125
-          CHROOT_RC=125
-          CHROOT_MARKER_RC=125
-          CHROOT_CWD_RC=125
-          CHROOT_UID_RC=125
-          CHROOT_SENTINEL_RC=125
-          CHROOT_ROOT_RC=125
+          read_proc_key() {
+            local key=$1 file=$2 line= value=
+            [ -r "$file" ] || return 0
+            while IFS= read -r line || [ -n "$line" ]; do
+              case "$line" in
+                "$key":*)
+                  set -- $line
+                  value=${2-}
+                  printf '%s' "$value"
+                  return 0
+                  ;;
+              esac
+            done < "$file"
+            return 0
+          }
+
+          read_exact_stdout() {
+            local file=$1 expected=$2 line= first= count=0
+            [ -f "$file" ] || return 1
+            while IFS= read -r line || [ -n "$line" ]; do
+              count=$((count + 1))
+              if [ "$count" -eq 1 ]; then first=$line; fi
+            done < "$file"
+            [ "$count" -eq 1 ] && [ "$first" = "$expected" ]
+          }
+
           CHROOT_EXECUTION=UNPROVEN
+          CHROOT_MARKER=UNPROVEN
+          CHROOT_MARKER_RC=125
+          CHROOT_MARKER_STDOUT=
+          CHROOT_MARKER_STDERR=
+          CHROOT_MARKER_EXIT_CODE=125
+          CHROOT_EXIT_CODE=125
+          CHROOT_STDOUT=
+          CHROOT_STDERR=
+          CHROOT_CWD=UNPROVEN
+          CHROOT_CWD_RC=125
+          CHROOT_UID=UNPROVEN
+          CHROOT_UID_VALUE=
+          CHROOT_UID_RC=125
+          CHROOT_GID=UNPROVEN
+          CHROOT_GID_VALUE=
+          CHROOT_GID_RC=125
+          CHROOT_SENTINEL=UNPROVEN
+          CHROOT_SENTINEL_RC=125
+          CHROOT_SENTINEL_READ_RC=125
+          CHROOT_SENTINEL_EXACT_RC=125
+          CHROOT_SENTINEL_STATUS=UNPROVEN
+          CHROOT_SCRATCH_ROOT=UNPROVEN
+          CHROOT_SCRATCH_ROOT_RC=125
+          CHROOT_HOST_ESCAPE=UNPROVEN
+          CHROOT_HOST_ESCAPE_RC=125
+          CHROOT_SCRATCH_CREATE=UNPROVEN
+          PROC_MOUNTED=0
+
           SCRATCH_MOUNT=UNPROVEN
-          SCRATCH_UNMOUNT=UNPROVEN
+          SCRATCH_MOUNT_RC=125
+          SCRATCH_MOUNT_CALLED=NO
+          SCRATCH_UNMOUNT=NOT_RUN
+          SCRATCH_UNMOUNT_RC=125
+          SCRATCH_UNMOUNT_CALLED=NO
           SCRATCH_MOUNTINFO_REMAINS=UNPROVEN
           SCRATCH_CLEANUP=UNPROVEN
-          SCRATCH_MOUNTINFO_REMAINS=UNPROVEN
+          SCRATCH_CLEANUP_RC=125
+          SCRATCH_DIRECTORY_REMAINS=UNPROVEN
+          SCRATCH_MOUNTED=0
+          SCRATCH=
 
-          cleanup() {
-            printf '%s\n' '=== TRAP CLEANUP ==='
-            if [ "$MOUNTED" -eq 1 ]; then
-              if command -v sudo >/dev/null 2>&1; then
-                if sudo -n umount "$SCRATCH/mnt" 2>&1; then UMOUNT_RC=0; else UMOUNT_RC=$?; fi
-              else
-                if umount "$SCRATCH/mnt" 2>&1; then UMOUNT_RC=0; else UMOUNT_RC=$?; fi
-              fi
-              MOUNTED=0
-              printf 'SCRATCH_UNMOUNT_RC=%s\n' "$UMOUNT_RC"
-            else
-              UMOUNT_RC=0
-            fi
-            if findmnt "$SCRATCH/mnt" >/dev/null 2>&1 || grep -F "$SCRATCH/mnt" /proc/self/mountinfo >/dev/null 2>&1; then
-              SCRATCH_MOUNTINFO_REMAINS=YES; SCRATCH_UNMOUNT=FAIL
-            else
-              SCRATCH_MOUNTINFO_REMAINS=NO; if [ "$UMOUNT_RC" -eq 0 ]; then SCRATCH_UNMOUNT=PASS; else SCRATCH_UNMOUNT=FAIL; fi
-            fi
-            case "$SCRATCH" in
-              "${RUNNER_TEMP}"/map40m.*)
-                if rm -rf "$SCRATCH"; then CLEANUP_RC=0; else CLEANUP_RC=$?; fi
-                if [ -e "$SCRATCH" ]; then SCRATCH_CLEANUP=PARTIAL; else SCRATCH_CLEANUP=PASS; fi
-                ;;
-              *) CLEANUP_RC=125; SCRATCH_CLEANUP=FAIL; printf 'CLEANUP_REFUSED_OUTSIDE_SCRATCH=%s\n' "$SCRATCH" ;;
-            esac
-            if [ "$CLEANUP_RC" -ne 0 ]; then SCRATCH_CLEANUP=PARTIAL; fi
-            printf 'SCRATCH_UNMOUNT=%s\n' "$SCRATCH_UNMOUNT"
-            printf 'SCRATCH_MOUNTINFO_REMAINS=%s\n' "$SCRATCH_MOUNTINFO_REMAINS"
-            printf 'SCRATCH_CLEANUP=%s\n' "$SCRATCH_CLEANUP"
-            printf 'SCRATCH_CLEANUP_RC=%s\n' "$CLEANUP_RC"
-            printf 'SCRATCH_DIRECTORY_REMAINS=%s\n' "$([ -e "$SCRATCH" ] && printf YES || printf NO)"
+          print_capability_value() {
+            local key=$1 label=$2 file=${3:-/proc/self/status} value=
+            value=$(read_proc_key "$key" "$file")
+            printf '%s=%s\n' "$label" "${value-UNPROVEN}"
           }
-          trap cleanup EXIT
 
-          mkdir -p "$SCRATCH/empty" "$SCRATCH/mnt" "$SCRATCH/chroot/bin"
-          printf 'SCRATCH=%s\n' "$SCRATCH"
-          # sentinel exists only in scratch chroot; exact unique probe result is a separate file, not stdout.
-          printf 'KOS_SCRATCH_SENTINEL' > "$SCRATCH/chroot/sentinel"
-          cp -aL /bin/sh "$SCRATCH/chroot/bin/sh" 2>&1 || true
-          cp -aL /usr/bin/id "$SCRATCH/chroot/bin/id" 2>&1 || true
-          for source in /bin/sh /usr/bin/id; do
-            [ -x "$source" ] || continue
-            ldd "$source" 2>/dev/null | awk '$3 ~ /^\// {print $3} $1 ~ /^\// {print $1}' | while read -r lib; do
-              if [ -f "$lib" ]; then dest="$SCRATCH/chroot$lib"; mkdir -p "$(dirname "$dest")"; cp -aL "$lib" "$dest" 2>/dev/null || true; fi
+          run_capability_audit() {
+            printf '%s\n' '=== CAPABILITY AUDIT (independent; no id) ==='
+            printf 'RUNNER_UID=%s\nRUNNER_GID=%s\n' "$UID" "$GID"
+            print_capability_value Uid RUNNER_UID_STATUS_FIELDS
+            print_capability_value Gid RUNNER_GID_STATUS_FIELDS
+            if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then printf 'SUDO_N=PASS\nSUDO_N_RC=0\n'; else printf 'SUDO_N=UNPROVEN\nSUDO_N_RC=%s\n' "$?"; fi
+            if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+              printf 'SUDO_UID=%s\n' "$(sudo -n sh -c 'while IFS= read -r line; do case "$line" in Uid:*) set -- $line; printf %s "$3"; break;; esac; done < /proc/self/status' 2>/dev/null)"
+              printf 'SUDO_GID=%s\n' "$(sudo -n sh -c 'while IFS= read -r line; do case "$line" in Gid:*) set -- $line; printf %s "$3"; break;; esac; done < /proc/self/status' 2>/dev/null)"
+              printf 'SUDO_CapEff=%s\n' "$(sudo -n sh -c 'while IFS= read -r line; do case "$line" in CapEff:*) set -- $line; printf %s "$2"; break;; esac; done < /proc/self/status' 2>/dev/null)"
+              printf 'SUDO_CapBnd=%s\n' "$(sudo -n sh -c 'while IFS= read -r line; do case "$line" in CapBnd:*) set -- $line; printf %s "$2"; break;; esac; done < /proc/self/status' 2>/dev/null)"
+              printf 'SUDO_NoNewPrivs=%s\n' "$(sudo -n sh -c 'while IFS= read -r line; do case "$line" in NoNewPrivs:*) set -- $line; printf %s "$2"; break;; esac; done < /proc/self/status' 2>/dev/null)"
+              printf 'SUDO_Seccomp=%s\n' "$(sudo -n sh -c 'while IFS= read -r line; do case "$line" in Seccomp:*) set -- $line; printf %s "$2"; break;; esac; done < /proc/self/status' 2>/dev/null)"
+            fi
+            printf 'CURRENT_CapEff=%s\n' "$(read_proc_key CapEff /proc/self/status)"
+            printf 'CURRENT_CapBnd=%s\n' "$(read_proc_key CapBnd /proc/self/status)"
+            printf 'CURRENT_NoNewPrivs=%s\n' "$(read_proc_key NoNewPrivs /proc/self/status)"
+            printf 'CURRENT_Seccomp=%s\n' "$(read_proc_key Seccomp /proc/self/status)"
+            printf 'CURRENT_CapInh=%s\nCURRENT_CapPrm=%s\nCURRENT_CapAmb=%s\n' "$(read_proc_key CapInh /proc/self/status)" "$(read_proc_key CapPrm /proc/self/status)" "$(read_proc_key CapAmb /proc/self/status)"
+            local cap_eff=$(read_proc_key CapEff /proc/self/status) cap_bnd=$(read_proc_key CapBnd /proc/self/status) decoded=
+            if command -v capsh >/dev/null 2>&1; then
+              decoded=$(capsh --decode="$cap_eff" 2>/dev/null)
+              case "$decoded" in *cap_sys_admin*) printf 'CAP_SYS_ADMIN=PRESENT_CURRENT\n' ;; *) printf 'CAP_SYS_ADMIN=NOT_PRESENT_CURRENT\n' ;; esac
+              case "$decoded" in *cap_sys_chroot*) printf 'CAP_SYS_CHROOT=PRESENT_CURRENT\n' ;; *) printf 'CAP_SYS_CHROOT=NOT_PRESENT_CURRENT\n' ;; esac
+              decoded=$(capsh --decode="$cap_bnd" 2>/dev/null)
+              printf 'CURRENT_CAP_BOUNDING_DECODED=%s\n' "$decoded"
+            else
+              printf 'CAP_SYS_ADMIN=UNPROVEN\nCAP_SYS_CHROOT=UNPROVEN\nCURRENT_CAP_BOUNDING_DECODED=UNPROVEN\n'
+            fi
+            printf 'NS_USER=%s\nNS_MOUNT=%s\nNS_PID=%s\n' "$(readlink /proc/self/ns/user 2>/dev/null)" "$(readlink /proc/self/ns/mnt 2>/dev/null)" "$(readlink /proc/self/ns/pid 2>/dev/null)"
+            printf 'mmdebstrap_mode_root=UNPROVEN; not tested\n'
+          }
+
+          run_dependency_audit() {
+            printf '%s\n' '=== DEPENDENCY AVAILABILITY (read-only; no install; no mmdebstrap) ==='
+            local pkg tool status version=
+            for pkg in mmdebstrap gpgv qemu-user-static binfmt-support uidmap; do
+              printf 'PACKAGE=%s\n' "$pkg"
+              status=UNPROVEN
+              if command -v dpkg-query >/dev/null 2>&1; then
+                status=$(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null)
+                version=$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null)
+                [ "$status" = installed ] || status=NOT_INSTALLED
+                printf 'DPKG_STATUS=%s DPKG_VERSION=%s\n' "$status" "$version"
+                if [ "$status" != installed ]; then printf 'PACKAGE_STATUS=NOT INSTALLED\n'; fi
+              fi
+              [ -n "$status" ] || printf 'PACKAGE_STATUS=NOT INSTALLED\n'
             done
-          done
+            for tool in mmdebstrap gpgv qemu-user-static binfmt-support uidmap newuidmap newgidmap chroot mount umount findmnt; do
+              if command -v "$tool" >/dev/null 2>&1; then printf 'COMMAND_%s=%s\n' "$tool" "$(command -v "$tool")"; else printf 'COMMAND_%s=NOT INSTALLED\n' "$tool"; fi
+            done
+            if command -v gpgv >/dev/null 2>&1; then gpgv --version 2>&1; else printf 'gpgv=NOT INSTALLED\n'; fi
+            if command -v qemu-aarch64-static >/dev/null 2>&1; then qemu-aarch64-static --version 2>&1; else printf 'QEMU_AARCH64_STATIC=NOT INSTALLED\n'; fi
+            if command -v dpkg-query >/dev/null 2>&1; then
+              printf 'QEMU_STATIC_PACKAGE=%s\n' "$(dpkg-query -W -f='${db:Status-Status} ${Version}' qemu-user-static 2>/dev/null || printf 'NOT INSTALLED')"
+              printf 'BINFMT_PACKAGE=%s\n' "$(dpkg-query -W -f='${db:Status-Status} ${Version}' binfmt-support 2>/dev/null || printf 'NOT INSTALLED')"
+              printf 'UIDMAP_PACKAGE=%s\n' "$(dpkg-query -W -f='${db:Status-Status} ${Version}' uidmap 2>/dev/null || printf 'NOT INSTALLED')"
+            fi
+            printf 'No installation; no APT source changes; no UBports APT; no signature test.\n'
+          }
 
-          CHROOT_STDOUT="$SCRATCH/chroot.stdout"
-          CHROOT_STDERR="$SCRATCH/chroot.stderr"
-          # No marker is emitted on stdout. Every result has separate file + exact shell test inside chroot.
           CHROOT_PROBE='
             set -u
-            if test -f /bin/sh && test -x /bin/sh && test -f /sentinel && test ! -e /home/runner/work; then
-              printf KOS_SCRATCH_ROOT_OK > /probe-root
-            else
-              printf KOS_SCRATCH_ROOT_FAIL > /probe-root
-            fi
-            pwd > /probe-cwd
-            id -u > /probe-uid
-            id -g > /probe-gid
-            if test "$(cat /sentinel)" = KOS_SCRATCH_SENTINEL; then printf KOS_SCRATCH_SENTINEL > /probe-sentinel; else printf KOS_SCRATCH_SENTINEL_FAIL > /probe-sentinel; fi
-            if test "$(pwd)" = / && test "$(id -u)" = 0 && test "$(cat /sentinel)" = KOS_SCRATCH_SENTINEL && test "$(cat /probe-root)" = KOS_SCRATCH_ROOT_OK && test ! -e /home/runner/work; then
-              printf KOS_CHROOT_PROBE_OK > /probe-result
-            else
-              printf KOS_CHROOT_PROBE_FAIL > /probe-result
-            fi
+            set +e
+            sentinel=
+            sentinel_read_rc=125
+            sentinel_match_rc=1
+            read -r sentinel < /sentinel
+            sentinel_read_rc=$?
+            test "$sentinel" = KOS_SCRATCH_SENTINEL
+            sentinel_match_rc=$?
+            if test "$sentinel_match_rc" -eq 0; then printf PASS > /probe-sentinel; else printf FAIL > /probe-sentinel; fi
+            printf %s "$sentinel_read_rc" > /probe-sentinel-read-rc
+            printf %s "$sentinel_match_rc" > /probe-sentinel-match-rc
+            chroot_cwd=$(pwd)
+            printf %s "$chroot_cwd" > /probe-cwd
+            chroot_uid_real=
+            chroot_uid_effective=
+            chroot_uid_saved=
+            chroot_uid_fs=
+            chroot_gid_real=
+            chroot_gid_effective=
+            chroot_gid_saved=
+            chroot_gid_fs=
+            line=
+            while IFS= read -r line || test -n "$line"; do
+              case "$line" in
+                Uid:*) set -- $line; chroot_uid_real=${2-}; chroot_uid_effective=${3-}; chroot_uid_saved=${4-}; chroot_uid_fs=${5-} ;;
+                Gid:*) set -- $line; chroot_gid_real=${2-}; chroot_gid_effective=${3-}; chroot_gid_saved=${4-}; chroot_gid_fs=${5-} ;;
+              esac
+            done < /proc/self/status
+            printf %s "$chroot_uid_effective" > /probe-uid
+            printf %s "$chroot_gid_effective" > /probe-gid
+            printf "UID real=%s effective=%s saved=%s fs=%s\n" "$chroot_uid_real" "$chroot_uid_effective" "$chroot_uid_saved" "$chroot_uid_fs" > /probe-uid-details
+            printf "GID real=%s effective=%s saved=%s fs=%s\n" "$chroot_gid_real" "$chroot_gid_effective" "$chroot_gid_saved" "$chroot_gid_fs" > /probe-gid-details
+            test "$chroot_uid_effective" = 0
+            uid_rc=$?
+            test "$chroot_gid_effective" = 0
+            gid_rc=$?
+            printf %s "$uid_rc" > /probe-uid-rc
+            printf %s "$gid_rc" > /probe-gid-rc
+            test "$chroot_cwd" = /
+            cwd_rc=$?
+            printf %s "$cwd_rc" > /probe-cwd-rc
+            scratch_root=FAIL
+            host_escape=YES
+            if test -x /bin/sh && test -f /sentinel && test "$chroot_cwd" = / && test ! -e /home/runner/work && test ! -e /.git && test ! -e /home/runner/work/_temp; then scratch_root=KOS_SCRATCH_ROOT_OK; host_escape=NO; fi
+            printf %s "$scratch_root" > /probe-root
+            printf %s "$host_escape" > /probe-host-escape
+            test "$scratch_root" = KOS_SCRATCH_ROOT_OK
+            root_rc=$?
+            test "$host_escape" = NO
+            host_escape_rc=$?
+            printf %s "$root_rc" > /probe-root-rc
+            printf %s "$host_escape_rc" > /probe-host-escape-rc
+            if test "$sentinel_match_rc" -eq 0 && test "$cwd_rc" -eq 0 && test "$uid_rc" -eq 0 && test "$gid_rc" -eq 0 && test "$root_rc" -eq 0 && test "$host_escape_rc" -eq 0; then printf KOS_CHROOT_PROBE_OK > /probe-result; printf KOS_CHROOT_PROBE_OK; else printf KOS_CHROOT_PROBE_FAIL > /probe-result; fi
           '
-          if [ "$SUDO_N_RC" -eq 0 ] && command -v chroot >/dev/null 2>&1; then
-            sudo -n chroot "$SCRATCH/chroot" /bin/sh -c "$CHROOT_PROBE" >"$CHROOT_STDOUT" 2>"$CHROOT_STDERR"
-            CHROOT_RC=$?
-          fi
-          printf 'CHROOT_EXIT_CODE=%s\n' "$CHROOT_RC"
-          printf '%s\n' '--- CHROOT STDOUT (separate stream) ---'; cat "$CHROOT_STDOUT" 2>&1 || true
-          printf '%s\n' '--- CHROOT STDERR (separate stream) ---'; cat "$CHROOT_STDERR" 2>&1 || true
-          printf 'CHROOT_MARKER_FILE='; cat "$SCRATCH/chroot/probe-result" 2>&1 || true; printf '\n'
-          printf 'CHROOT_CWD_FILE='; cat "$SCRATCH/chroot/probe-cwd" 2>&1 || true; printf '\n'
-          printf 'CHROOT_UID_FILE='; cat "$SCRATCH/chroot/probe-uid" 2>&1 || true; printf '\n'
-          printf 'CHROOT_GID_FILE='; cat "$SCRATCH/chroot/probe-gid" 2>&1 || true; printf '\n'
-          printf 'CHROOT_SENTINEL_FILE='; cat "$SCRATCH/chroot/probe-sentinel" 2>&1 || true; printf '\n'
-          printf 'CHROOT_ROOT_FILE='; cat "$SCRATCH/chroot/probe-root" 2>&1 || true; printf '\n'
 
-          if test "$CHROOT_RC" -eq 0; then :; else CHROOT_RC=$CHROOT_RC; fi
-          # Exact whole-file comparisons, never substring matching or exit-code-only inference.
-          test "$CHROOT_RC" -eq 0 && test "$(cat "$SCRATCH/chroot/probe-result" 2>/dev/null)" = KOS_CHROOT_PROBE_OK; CHROOT_MARKER_RC=$?
-          test "$(cat "$SCRATCH/chroot/probe-cwd" 2>/dev/null)" = /; CHROOT_CWD_RC=$?
-          test "$(cat "$SCRATCH/chroot/probe-uid" 2>/dev/null)" = 0; CHROOT_UID_RC=$?
-          test "$(cat "$SCRATCH/chroot/probe-sentinel" 2>/dev/null)" = KOS_SCRATCH_SENTINEL && test -f "$SCRATCH/chroot/sentinel"; CHROOT_SENTINEL_RC=$?
-          test "$(cat "$SCRATCH/chroot/probe-root" 2>/dev/null)" = KOS_SCRATCH_ROOT_OK && test -f "$SCRATCH/chroot/bin/sh"; CHROOT_ROOT_RC=$?
-          printf 'CHROOT_MARKER_EXACT_RC=%s\n' "$CHROOT_MARKER_RC"
-          printf 'CHROOT_CWD_EXACT_RC=%s\n' "$CHROOT_CWD_RC"
-          printf 'CHROOT_UID0_EXACT_RC=%s\n' "$CHROOT_UID_RC"
-          printf 'CHROOT_SENTINEL_EXACT_RC=%s\n' "$CHROOT_SENTINEL_RC"
-          printf 'CHROOT_SCRATCH_ROOT_EXACT_RC=%s\n' "$CHROOT_ROOT_RC"
-          if test "$CHROOT_RC" -eq 0 && test "$CHROOT_MARKER_RC" -eq 0 && test "$CHROOT_CWD_RC" -eq 0 && test "$CHROOT_UID_RC" -eq 0 && test "$CHROOT_SENTINEL_RC" -eq 0 && test "$CHROOT_ROOT_RC" -eq 0; then
-            CHROOT_EXECUTION=PASS
-          elif test "$CHROOT_RC" -eq 0; then
+          run_chroot_probe() {
+            printf '%s\n' '=== ISOLATED SCRATCH CHROOT PROBE; shell read/test/printf only; no external id/cat/find; no mknod ==='
             CHROOT_EXECUTION=UNPROVEN
-          else
-            CHROOT_EXECUTION=FAIL
-          fi
-          printf 'CHROOT_EXECUTION=%s\n' "$CHROOT_EXECUTION"
+            CHROOT_SCRATCH_CREATE=UNPROVEN
+            if ! command -v mktemp >/dev/null 2>&1 || ! command -v mkdir >/dev/null 2>&1; then
+              CHROOT_SCRATCH_CREATE=NOT_RUN
+              printf 'CHROOT_SCRATCH_CREATE=%s\nCHROOT_EXECUTION=%s\n' "$CHROOT_SCRATCH_CREATE" "$CHROOT_EXECUTION"
+              return 0
+            fi
+            local scratch
+            scratch=$(mktemp -d "${RUNNER_TEMP}/map40o.XXXXXX")
+            local create_rc=$?
+            if [ "$create_rc" -ne 0 ] || [ -z "$scratch" ] || [ ! -d "$scratch" ]; then
+              CHROOT_SCRATCH_CREATE=FAIL
+              printf 'CHROOT_SCRATCH_CREATE=FAIL CHROOT_SCRATCH_CREATE_RC=%s\nCHROOT_EXECUTION=UNPROVEN\n' "$create_rc"
+              return 0
+            fi
+            SCRATCH=$scratch
+            CHROOT_SCRATCH_CREATE=PASS
+            mkdir -p "$SCRATCH/chroot/bin" "$SCRATCH/chroot/proc" "$SCRATCH/empty" "$SCRATCH/mnt"
+            cp -aL /bin/sh "$SCRATCH/chroot/bin/sh" 2>/dev/null
+            local source lib dest=
+            for source in /bin/sh; do
+              if command -v ldd >/dev/null 2>&1; then
+                ldd "$source" 2>/dev/null | while read -r first second third rest; do
+                  lib=
+                  case "$first" in /*) lib=$first ;; esac
+                  case "$third" in /*) lib=$third ;; esac
+                  if [ -n "$lib" ] && [ -f "$lib" ]; then dest="$SCRATCH/chroot$lib"; mkdir -p "$(dirname "$dest")" 2>/dev/null; cp -aL "$lib" "$dest" 2>/dev/null; fi
+                done
+              fi
+            done
+            printf 'KOS_SCRATCH_SENTINEL\n' > "$SCRATCH/chroot/sentinel"
+            CHROOT_STDOUT="$SCRATCH/chroot.stdout"; CHROOT_STDERR="$SCRATCH/chroot.stderr"
+            CHROOT_MARKER_STDOUT=$CHROOT_STDOUT; CHROOT_MARKER_STDERR=$CHROOT_STDERR
+            : > "$CHROOT_STDOUT"; : > "$CHROOT_STDERR"
+            PROC_MOUNTED=0
+            if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+              if sudo -n mount -t proc -o ro,nosuid,nodev,noexec proc "$SCRATCH/chroot/proc" 2>/dev/null; then PROC_MOUNTED=1; fi
+            fi
+            printf 'PROC_READONLY_SCRATCH_MOUNTED=%s\n' "$PROC_MOUNTED"
+            if command -v sudo >/dev/null 2>&1 && command -v chroot >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+              sudo -n chroot "$SCRATCH/chroot" /bin/sh -c "$CHROOT_PROBE" >"$CHROOT_STDOUT" 2>"$CHROOT_STDERR"
+              CHROOT_EXIT_CODE=$?
+              CHROOT_MARKER_EXIT_CODE=$CHROOT_EXIT_CODE
+            else
+              CHROOT_EXIT_CODE=NOT_RUN; CHROOT_MARKER_EXIT_CODE=NOT_RUN
+            fi
+            if [ "$PROC_MOUNTED" -eq 1 ]; then
+              if sudo -n umount "$SCRATCH/chroot/proc" 2>/dev/null; then PROC_MOUNTED=0; fi
+            fi
+            printf 'CHROOT_EXIT_CODE=%s\nCHROOT_STDOUT=%s\nCHROOT_STDERR=%s\n' "$CHROOT_EXIT_CODE" "$CHROOT_STDOUT" "$CHROOT_STDERR"
+            printf '%s\n' '--- separate CHROOT STDOUT ---'; print_file "$CHROOT_STDOUT"
+            printf '%s\n' '--- separate CHROOT STDERR ---'; print_file "$CHROOT_STDERR"
+            printf '%s\n' '--- independent result files (no output mixing) ---'
+            printf 'CHROOT_MARKER_FILE='; print_file "$SCRATCH/chroot/probe-result"; printf '\n'
+            printf 'CHROOT_CWD_FILE='; print_file "$SCRATCH/chroot/probe-cwd"; printf '\n'
+            printf 'CHROOT_UID_FILE='; print_file "$SCRATCH/chroot/probe-uid"; printf '\n'
+            printf 'CHROOT_GID_FILE='; print_file "$SCRATCH/chroot/probe-gid"; printf '\n'
+            printf 'CHROOT_SENTINEL_STATUS='; print_file "$SCRATCH/chroot/probe-sentinel"; printf '\n'
+            printf 'CHROOT_SCRATCH_ROOT_FILE='; print_file "$SCRATCH/chroot/probe-root"; printf '\n'
+            printf 'CHROOT_HOST_ESCAPE_FILE='; print_file "$SCRATCH/chroot/probe-host-escape"; printf '\n'
 
-          # Safe scratch-only mount, retained from MAP-40L; no physical/host mount; no mknod.
-          CAN_SCRATCH_MOUNT=0
-          if [ "$SUDO_N_RC" -eq 0 ] && command -v mount >/dev/null 2>&1 && command -v umount >/dev/null 2>&1 && command -v capsh >/dev/null 2>&1; then
-            ROOT_CAPEFF=$(sudo -n sh -c 'awk "/^CapEff:/{print \$2}" /proc/self/status' 2>/dev/null)
-            ROOT_CAPSH=$(sudo -n capsh --decode="$ROOT_CAPEFF" 2>&1 || true)
-            printf 'SUDO_ROOT_CAP_EFFECTIVE_DECODED=%s\n' "$ROOT_CAPSH"
-            if printf '%s\n' "$ROOT_CAPSH" | grep -qw cap_sys_admin; then CAN_SCRATCH_MOUNT=1; fi
-          fi
-          if [ "$CAN_SCRATCH_MOUNT" -eq 1 ]; then
-            if sudo -n mount --bind "$SCRATCH/empty" "$SCRATCH/mnt" 2>&1; then MOUNT_RC=0; else MOUNT_RC=$?; fi
-            printf 'MOUNT_TARGET=%s\n' "$SCRATCH/mnt"; printf 'MOUNT_SOURCE=%s\n' "$SCRATCH/empty"; printf 'SCRATCH_MOUNT_RC=%s\n' "$MOUNT_RC"
-            if [ "$MOUNT_RC" -eq 0 ]; then
-              MOUNTED=1; SCRATCH_MOUNT=PASS
-              findmnt "$SCRATCH/mnt" 2>&1 || true
-              printf '%s\n' '--- scratch mountinfo ---'; grep -F "$SCRATCH/mnt" /proc/self/mountinfo 2>&1 || true
+            read_exact_stdout "$CHROOT_STDOUT" KOS_CHROOT_PROBE_OK; CHROOT_MARKER_RC=$?
+            local marker_file= line=
+            while IFS= read -r line || [ -n "$line" ]; do marker_file=$line; done < "$SCRATCH/chroot/probe-result" 2>/dev/null
+            CHROOT_MARKER=${marker_file:-UNPROVEN}
+            CHROOT_CWD=$(print_file "$SCRATCH/chroot/probe-cwd"); CHROOT_CWD=${CHROOT_CWD:-UNPROVEN}
+            test "$CHROOT_CWD" = /; CHROOT_CWD_RC=$?
+            CHROOT_UID_VALUE=$(print_file "$SCRATCH/chroot/probe-uid"); test "$CHROOT_UID_VALUE" = 0; CHROOT_UID_RC=$?
+            CHROOT_GID_VALUE=$(print_file "$SCRATCH/chroot/probe-gid"); test "$CHROOT_GID_VALUE" = 0; CHROOT_GID_RC=$?
+            local probe_uid_rc=1 probe_gid_rc=1
+            while IFS= read -r line || [ -n "$line" ]; do probe_uid_rc=$line; done < "$SCRATCH/chroot/probe-uid-rc" 2>/dev/null
+            while IFS= read -r line || [ -n "$line" ]; do probe_gid_rc=$line; done < "$SCRATCH/chroot/probe-gid-rc" 2>/dev/null
+            [ "$probe_uid_rc" = 0 ] && CHROOT_UID_RC=0
+            [ "$probe_gid_rc" = 0 ] && CHROOT_GID_RC=0
+            CHROOT_SENTINEL_STATUS=$(print_file "$SCRATCH/chroot/probe-sentinel"); CHROOT_SENTINEL_STATUS=${CHROOT_SENTINEL_STATUS:-UNPROVEN}
+            while IFS= read -r line || [ -n "$line" ]; do CHROOT_SENTINEL_READ_RC=$line; done < "$SCRATCH/chroot/probe-sentinel-read-rc" 2>/dev/null
+            while IFS= read -r line || [ -n "$line" ]; do CHROOT_SENTINEL_EXACT_RC=$line; done < "$SCRATCH/chroot/probe-sentinel-match-rc" 2>/dev/null
+            test "$CHROOT_SENTINEL_STATUS" = PASS; CHROOT_SENTINEL_RC=$?
+            CHROOT_SCRATCH_ROOT=$(print_file "$SCRATCH/chroot/probe-root"); CHROOT_SCRATCH_ROOT=${CHROOT_SCRATCH_ROOT:-UNPROVEN}
+            test "$CHROOT_SCRATCH_ROOT" = KOS_SCRATCH_ROOT_OK; CHROOT_SCRATCH_ROOT_RC=$?
+            CHROOT_HOST_ESCAPE=$(print_file "$SCRATCH/chroot/probe-host-escape"); CHROOT_HOST_ESCAPE=${CHROOT_HOST_ESCAPE:-UNPROVEN}
+            test "$CHROOT_HOST_ESCAPE" = NO; CHROOT_HOST_ESCAPE_RC=$?
+            if [ "$CHROOT_EXIT_CODE" = 0 ] && [ "$CHROOT_MARKER_RC" -eq 0 ] && [ "$CHROOT_MARKER" = KOS_CHROOT_PROBE_OK ] && [ "$CHROOT_CWD_RC" -eq 0 ] && [ "$CHROOT_UID_RC" -eq 0 ] && [ "$CHROOT_GID_RC" -eq 0 ] && [ "$CHROOT_SENTINEL_RC" -eq 0 ] && [ "$CHROOT_SCRATCH_ROOT_RC" -eq 0 ] && [ "$CHROOT_HOST_ESCAPE_RC" -eq 0 ]; then CHROOT_EXECUTION=PASS; else CHROOT_EXECUTION=FAIL; fi
+            printf 'CHROOT_MARKER=%s CHROOT_MARKER_RC=%s\nCHROOT_MARKER_STDOUT=%s CHROOT_MARKER_STDERR=%s CHROOT_MARKER_EXIT_CODE=%s\n' "$CHROOT_MARKER" "$CHROOT_MARKER_RC" "$CHROOT_MARKER_STDOUT" "$CHROOT_MARKER_STDERR" "$CHROOT_MARKER_EXIT_CODE"
+            printf 'CHROOT_CWD=%s CHROOT_CWD_RC=%s\nCHROOT_UID=%s CHROOT_UID_VALUE=%s CHROOT_UID_RC=%s\nCHROOT_GID=%s CHROOT_GID_VALUE=%s CHROOT_GID_RC=%s\n' "$CHROOT_CWD" "$CHROOT_CWD_RC" "$([ "$CHROOT_UID_RC" -eq 0 ] && printf PASS || printf FAIL)" "$CHROOT_UID_VALUE" "$CHROOT_UID_RC" "$([ "$CHROOT_GID_RC" -eq 0 ] && printf PASS || printf FAIL)" "$CHROOT_GID_VALUE" "$CHROOT_GID_RC"
+            printf 'CHROOT_SENTINEL=%s CHROOT_SENTINEL_RC=%s READ_RC=%s EXACT_RC=%s\n' "$CHROOT_SENTINEL_STATUS" "$CHROOT_SENTINEL_RC" "$CHROOT_SENTINEL_READ_RC" "$CHROOT_SENTINEL_EXACT_RC"
+            printf 'CHROOT_SCRATCH_ROOT=%s RC=%s\nCHROOT_HOST_ESCAPE=%s RC=%s\nCHROOT_EXECUTION=%s\n' "$CHROOT_SCRATCH_ROOT" "$CHROOT_SCRATCH_ROOT_RC" "$CHROOT_HOST_ESCAPE" "$CHROOT_HOST_ESCAPE_RC" "$CHROOT_EXECUTION"
+          }
+
+          unmount_scratch() {
+            SCRATCH_UNMOUNT_CALLED=YES
+            if command -v sudo >/dev/null 2>&1; then sudo -n umount "$SCRATCH/mnt" 2>&1; else umount "$SCRATCH/mnt" 2>&1; fi
+            SCRATCH_UNMOUNT_RC=$?
+            if [ -n "$SCRATCH" ] && findmnt "$SCRATCH/mnt" >/dev/null 2>&1; then SCRATCH_MOUNTINFO_REMAINS=YES; else SCRATCH_MOUNTINFO_REMAINS=NO; fi
+            if [ "$SCRATCH_UNMOUNT_RC" -eq 0 ] && [ "$SCRATCH_MOUNTINFO_REMAINS" = NO ]; then SCRATCH_UNMOUNT=PASS; else SCRATCH_UNMOUNT=FAIL; fi
+            if [ "$SCRATCH_MOUNTED" -eq 1 ] && [ "$SCRATCH_UNMOUNT" = PASS ]; then SCRATCH_MOUNTED=0; fi
+            printf 'SCRATCH_UNMOUNT_CALLED=YES SCRATCH_UNMOUNT_RC=%s SCRATCH_UNMOUNT=%s SCRATCH_MOUNTINFO_REMAINS=%s\n' "$SCRATCH_UNMOUNT_RC" "$SCRATCH_UNMOUNT" "$SCRATCH_MOUNTINFO_REMAINS"
+          }
+
+          run_scratch_mount_probe() {
+            printf '%s\n' '=== INDEPENDENT SCRATCH-ONLY BIND MOUNT / ACTUAL UNMOUNT PROBE ==='
+            SCRATCH_MOUNT=UNPROVEN; SCRATCH_MOUNT_RC=125; SCRATCH_MOUNT_CALLED=NO; SCRATCH_UNMOUNT=NOT_RUN; SCRATCH_UNMOUNT_RC=125; SCRATCH_UNMOUNT_CALLED=NO; SCRATCH_MOUNTINFO_REMAINS=UNPROVEN
+            if [ -z "$SCRATCH" ] || [ ! -d "$SCRATCH/empty" ] || [ ! -d "$SCRATCH/mnt" ]; then SCRATCH_MOUNT=NOT_RUN; printf 'SCRATCH_MOUNT=NOT_RUN; scratch prerequisite unavailable\n'; return 0; fi
+            if ! command -v mount >/dev/null 2>&1 || ! command -v umount >/dev/null 2>&1 || ! command -v findmnt >/dev/null 2>&1; then SCRATCH_MOUNT=NOT_RUN; printf 'SCRATCH_MOUNT=NOT_RUN; mount/umount/findmnt prerequisite unavailable\n'; return 0; fi
+            if ! command -v sudo >/dev/null 2>&1 || ! sudo -n true 2>/dev/null; then SCRATCH_MOUNT=NOT_RUN; printf 'SCRATCH_MOUNT=NOT_RUN; sudo -n prerequisite unavailable\n'; return 0; fi
+            SCRATCH_MOUNT_CALLED=YES
+            sudo -n mount --bind "$SCRATCH/empty" "$SCRATCH/mnt" 2>&1
+            SCRATCH_MOUNT_RC=$?
+            printf 'SCRATCH_MOUNT_CALLED=YES MOUNT_SOURCE=%s MOUNT_TARGET=%s SCRATCH_MOUNT_RC=%s\n' "$SCRATCH/empty" "$SCRATCH/mnt" "$SCRATCH_MOUNT_RC"
+            if [ "$SCRATCH_MOUNT_RC" -eq 0 ]; then
+              SCRATCH_MOUNTED=1
+              if findmnt "$SCRATCH/mnt" 2>&1; then printf 'SCRATCH_MOUNT_FINDMNT=PASS\n'; else printf 'SCRATCH_MOUNT_FINDMNT=UNPROVEN\n'; fi
+              findmnt "$SCRATCH/mnt" >/dev/null 2>&1
+              local findmnt_rc=$?
+              if [ "$findmnt_rc" -eq 0 ]; then SCRATCH_MOUNT=PASS; else SCRATCH_MOUNT=UNPROVEN; fi
             else
               SCRATCH_MOUNT=FAIL
             fi
+            printf 'SCRATCH_MOUNT=%s\n' "$SCRATCH_MOUNT"
+            if [ "$SCRATCH_MOUNTED" -eq 1 ]; then unmount_scratch; else SCRATCH_UNMOUNT=NOT_RUN; printf 'SCRATCH_UNMOUNT=NOT_RUN; umount not called because mount did not succeed\n'; fi
+          }
+
+          cleanup() {
+            local rc=${1-0}
+            if [ "$PROC_MOUNTED" -eq 1 ]; then if sudo -n umount "$SCRATCH/chroot/proc" 2>/dev/null; then PROC_MOUNTED=0; fi; fi
+            if [ "$SCRATCH_MOUNTED" -eq 1 ]; then unmount_scratch; fi
+            if [ -n "$SCRATCH" ] && findmnt "$SCRATCH/mnt" >/dev/null 2>&1; then SCRATCH_MOUNTINFO_REMAINS=YES; else SCRATCH_MOUNTINFO_REMAINS=NO; fi
+            if [ -n "$SCRATCH" ]; then
+              case "$SCRATCH" in
+                "${RUNNER_TEMP}"/map40o.*)
+                  rm -rf "$SCRATCH"
+                  SCRATCH_CLEANUP_RC=$?
+                  if [ "$SCRATCH_CLEANUP_RC" -eq 0 ] && [ ! -e "$SCRATCH" ] && [ "$SCRATCH_MOUNTINFO_REMAINS" = NO ] && [ "$SCRATCH_UNMOUNT" != FAIL ]; then SCRATCH_CLEANUP=PASS; else SCRATCH_CLEANUP=PARTIAL; fi
+                  ;;
+                *) SCRATCH_CLEANUP=FAIL; SCRATCH_CLEANUP_RC=125; printf 'CLEANUP_REFUSED_OUTSIDE_SCRATCH=%s\n' "$SCRATCH" ;;
+              esac
+            else
+              SCRATCH_CLEANUP=NOT_RUN; SCRATCH_CLEANUP_RC=125
+            fi
+            if [ -e "$SCRATCH" ]; then SCRATCH_DIRECTORY_REMAINS=YES; else SCRATCH_DIRECTORY_REMAINS=NO; fi
+            printf 'SCRATCH_UNMOUNT=%s SCRATCH_UNMOUNT_CALLED=%s SCRATCH_UNMOUNT_RC=%s\nSCRATCH_MOUNTINFO_REMAINS=%s SCRATCH_CLEANUP=%s SCRATCH_CLEANUP_RC=%s SCRATCH_DIRECTORY_REMAINS=%s\n' "$SCRATCH_UNMOUNT" "$SCRATCH_UNMOUNT_CALLED" "$SCRATCH_UNMOUNT_RC" "$SCRATCH_MOUNTINFO_REMAINS" "$SCRATCH_CLEANUP" "$SCRATCH_CLEANUP_RC" "$SCRATCH_DIRECTORY_REMAINS"
+          }
+
+          run_static_validation() {
+            printf '%s\n' '=== GITHUB-HOSTED STATIC VALIDATION (no install; no local/Termux checks) ==='
+            STATIC_VALIDATION=UNPROVEN
+            YAML_VALIDATION=UNPROVEN
+            SHELL_VALIDATION=UNPROVEN
+            WORKFLOW_CONTRACT_VALIDATION=UNPROVEN
+            if ! command -v python3 >/dev/null 2>&1; then printf 'STATIC_VALIDATION=FAIL python3 unavailable\n'; STATIC_VALIDATION=FAIL; return 0; fi
+            python3 - "$GITHUB_WORKSPACE/.github/workflows/diagnose-runner-chroot-verification.yml" "$RUNNER_TEMP" <<'PYSTATIC'
+import os,re,subprocess,sys,tempfile
+try:
+    import yaml
+except Exception as e:
+    print('YAML_VALIDATION=FAIL PyYAML unavailable: '+str(e)); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
+path=sys.argv[1]; temp=sys.argv[2]
+try:
+    text=open(path,encoding='utf-8').read(); doc=yaml.safe_load(text)
+    assert isinstance(doc,dict) and isinstance(doc.get('jobs'),dict)
+    triggers=doc.get('on',doc.get(True)); assert isinstance(triggers,dict) and 'workflow_dispatch' in triggers
+    job=doc['jobs']['chroot-verification']; assert job['runs-on']=='ubuntu-24.04' and float(job['timeout-minutes'])<=10
+    assert doc.get('permissions')=={'contents':'read'} and isinstance(doc.get('steps',[]),list)
+    assert not re.search(r'(?m)^\s*set\s+(?:-[A-Za-z]*e[A-Za-z]*|-e)\b',text) and 'set -e ' not in text
+    steps=doc['jobs']['chroot-verification']['steps']; scripts=[]
+    for step in steps:
+        if 'run' in step:
+            shell=step.get('shell','bash'); assert isinstance(step['run'],str)
+            if shell=='bash' or shell.startswith('bash '): scripts.append(step['run'])
+    assert scripts
+    print('YAML_VALIDATION=PASS'); print('WORKFLOW_TRIGGER_RUNNER_TIMEOUT_PERMISSION=PASS')
+except Exception as e:
+    print('YAML_VALIDATION=FAIL '+str(e)); print('WORKFLOW_CONTRACT_VALIDATION=FAIL'); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
+for fn in ('run_chroot_probe','run_scratch_mount_probe','run_dependency_audit','run_capability_audit'):
+    if not re.search(r'(?m)^\s*'+re.escape(fn)+r'\s*\(\s*\)\s*\{',text): print('WORKFLOW_CONTRACT_VALIDATION=FAIL missing '+fn); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
+for forbidden in ('mknod','mkfs','mke2fs','trusted=yes'):
+    if re.search(r'(?m)^\s*(?:sudo\s+-n\s+)?'+re.escape(forbidden)+r'\b',text): print('WORKFLOW_CONTRACT_VALIDATION=FAIL '+forbidden); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
+print('WORKFLOW_CONTRACT_VALIDATION=PASS')
+ok=True
+with tempfile.TemporaryDirectory(dir=temp,prefix='map40p-static-') as td:
+    for i,script in enumerate(scripts):
+        p=os.path.join(td,'inline-'+str(i)+'.sh'); open(p,'w',encoding='utf-8').write(script)
+        r=subprocess.run(['bash','-n',p],text=True,capture_output=True)
+        print('SHELL_SCRIPT='+str(i+1)+' BASH_N_RC='+str(r.returncode))
+        if r.stdout: print(r.stdout,end='')
+        if r.stderr: print(r.stderr,end='')
+        if r.returncode: print('SHELL_VALIDATION=FAIL script='+str(i+1)+' exit_code='+str(r.returncode)); ok=False
+print('SHELL_VALIDATION='+('PASS' if ok else 'FAIL'))
+if not ok: print('STATIC_VALIDATION=FAIL'); sys.exit(1)
+print('STATIC_VALIDATION=PASS')
+PYSTATIC
+            local static_rc=$?
+            # The Python checker emits the canonical statuses; independently preserve its exit code here.
+            if [ "$static_rc" -eq 0 ]; then STATIC_VALIDATION=PASS; else STATIC_VALIDATION=FAIL; fi
+            printf 'STATIC_VALIDATION_RC=%s STATIC_VALIDATION=%s\n' "$static_rc" "$STATIC_VALIDATION"
+          }
+
+          # Static validation runs first; any static failure skips every runtime probe.
+          SCRATCH=
+          trap 'cleanup' EXIT
+          run_static_validation
+          if [ "$STATIC_VALIDATION" = PASS ]; then
+            # Scratch setup is inside run_chroot_probe; no setup failure can suppress later independent probes.
+            run_capability_audit
+            run_dependency_audit
+            run_chroot_probe
+            run_scratch_mount_probe
           else
-            SCRATCH_MOUNT=UNPROVEN; printf 'SCRATCH_MOUNT=UNPROVEN; no safe effective CAP_SYS_ADMIN + sudo -n evidence; not attempted\n'
+            printf 'RUNTIME_PROBES=NOT_RUN static validation did not PASS\n'
           fi
-          printf 'SCRATCH_MOUNT=%s\n' "$SCRATCH_MOUNT"
+          # Final statuses are repeated by trap cleanup; no probe can suppress another.
