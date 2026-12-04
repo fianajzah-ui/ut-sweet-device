@@ -405,9 +405,6 @@ jobs:
           check('PERMISSIONS',doc.get('permissions')=={'contents':'read'},doc.get('permissions'),{'contents':'read'})
           check('TOP_LEVEL_STEPS_LIST',isinstance(doc.get('steps',[]),list),doc.get('steps',[]),'list')
           steps=job.get('steps',[]); check('STEPS_IS_LIST',isinstance(steps,list),steps,'list')
-          set_e_match=re.search(r'(?m)^\s*set\s+(?:-[A-Za-z]*e[A-Za-z]*|-e)\b',text); set_e_literal='set -e ' in text
-          check('NO_GLOBAL_SET_E_REGEX',not set_e_match,set_e_match.group(0) if set_e_match else None,'no match')
-          check('NO_GLOBAL_SET_E_LITERAL',not set_e_literal,set_e_literal,'absent')
           scripts=[]; run_checks_ok=True
           for i,step in enumerate(steps if isinstance(steps,list) else [],1):
               if isinstance(step,dict) and 'run' in step:
@@ -417,6 +414,9 @@ jobs:
                   if run_ok and (shell=='bash' or shell.startswith('bash ')): scripts.append(step['run'])
           check('RUN_STRINGS',run_checks_ok,run_checks_ok,'all run values strings')
           check('SCRIPTS_NONEMPTY',bool(scripts),scripts,'at least one Bash run block')
+          shell_text='\n'.join(scripts); set_e_match=re.search(r'(?m)^\s*set\s+(?:-[A-Za-z]*e[A-Za-z]*|-e)\b',shell_text); set_e_needle='set' + ' -e '; set_e_literal=any(set_e_needle in script for script in scripts)
+          check('NO_GLOBAL_SET_E_REGEX',not set_e_match,set_e_match.group(0) if set_e_match else None,'no match')
+          check('NO_GLOBAL_SET_E_LITERAL',not set_e_literal,set_e_literal,'absent')
           if not ok: print('YAML_VALIDATION=FAIL'); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
           print('YAML_VALIDATION=PASS'); print('WORKFLOW_TRIGGER_RUNNER_TIMEOUT_PERMISSION=PASS')
           for fn in ('run_chroot_probe','run_scratch_mount_probe','run_dependency_audit','run_capability_audit'):
@@ -443,17 +443,18 @@ jobs:
             printf 'STATIC_VALIDATION_RC=%s STATIC_VALIDATION=%s\n' "$static_rc" "$STATIC_VALIDATION"
           }
 
-          # Static validation runs first; any static failure skips every runtime probe.
+          # Static validation runs first; only chroot/mount probes are gated; independent audits always run.
           SCRATCH=
           trap 'cleanup' EXIT
           run_static_validation
+          # These independent audits are not gated by STATIC_VALIDATION.
+          run_capability_audit
+          run_dependency_audit
           if [ "$STATIC_VALIDATION" = PASS ]; then
             # Scratch setup is inside run_chroot_probe; no setup failure can suppress later independent probes.
-            run_capability_audit
-            run_dependency_audit
             run_chroot_probe
             run_scratch_mount_probe
           else
-            printf 'RUNTIME_PROBES=NOT_RUN static validation did not PASS\n'
+            printf 'CHROOT_AND_MOUNT_PROBES=NOT_RUN static validation did not PASS; independent audits completed\n'
           fi
           # Final statuses are repeated by trap cleanup; no probe can suppress another.
