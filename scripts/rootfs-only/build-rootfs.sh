@@ -104,6 +104,7 @@ KEYRING_SOURCE=https://repo.ubports.com/keyring.gpg
 UBPORTS_KEYRING_FINGERPRINT=A8DF67CB20262175118B863720049BF75A816E99
 curl -fsSL -o "$KEYRING" "$KEYRING_SOURCE"
 test -s "$KEYRING"
+chmod 0644 "$KEYRING"
 command -v gpg
 GNUPGHOME="$SCRATCH/gnupg"
 mkdir -p "$GNUPGHOME"
@@ -132,6 +133,7 @@ mmdebstrap \
     --skip=setup/mknod,tar-in/mknod,chroot/mount/dev \
     --setup-hook='mkdir -p "$1/etc/apt/trusted.gpg.d"' \
     --setup-hook="copy-in $KEYRING /etc/apt/trusted.gpg.d" \
+    --setup-hook='chmod 0644 "$1/etc/apt/trusted.gpg.d/ubports.gpg"' \
     noble "$TARBALL" \
     http://ports.ubuntu.com/ubuntu-ports \
     "$UBPORTS_SOURCES"
