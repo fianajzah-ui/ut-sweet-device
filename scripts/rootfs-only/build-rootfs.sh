@@ -100,7 +100,7 @@ command -v dpkg-query
 
 # Pinned Ubuntu noble + UBports 24.04-2.x sources and UBports keyring. Do not weaken apt signature checks.
 KEYRING="$SCRATCH/ubports.gpg"
-KEYRING_SOURCE=https://repo.ubports.com/keyring.gpg
+KEYRING_SOURCE=https://repo2.ubports.com/keyring.gpg
 UBPORTS_KEYRING_FINGERPRINT=A8DF67CB20262175118B863720049BF75A816E99
 curl -fsSL -o "$KEYRING" "$KEYRING_SOURCE"
 test -s "$KEYRING"
@@ -113,7 +113,7 @@ gpg --batch --no-options --no-default-keyring --homedir "$GNUPGHOME" --with-colo
     | awk -F: '$1 == "fpr" { print $10 }' \
     | grep -Fxq "$UBPORTS_KEYRING_FINGERPRINT"
 UBPORTS_SOURCES="$SCRATCH/ubports.list"
-printf '%s\n' 'deb [signed-by=/etc/apt/trusted.gpg.d/ubports.gpg] http://repo.ubports.com/ 24.04-2.x main' > "$UBPORTS_SOURCES"
+printf '%s\n' 'deb [signed-by=/etc/apt/trusted.gpg.d/ubports.gpg] https://repo2.ubports.com/ 24.04-2.x main' > "$UBPORTS_SOURCES"
 
 PACKAGES=(
     ubuntu-touch-mainline ubuntu-touch-core-mainline ubuntu-minimal
