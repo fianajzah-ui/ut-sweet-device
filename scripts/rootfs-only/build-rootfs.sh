@@ -99,12 +99,12 @@ command -v e2fsck
 command -v dpkg-query
 
 # Pinned Ubuntu noble + UBports 24.04-2.x sources and UBports keyring. Do not weaken apt signature checks.
-command -v cmp
 command -v sha256sum
 KEYRING="$SCRATCH/ubports.gpg"
 KEYRING_IN_CHROOT=/etc/apt/trusted.gpg.d/ubports.gpg
 KEYRING_SOURCE=https://repo2.ubports.com/keyring.gpg
 UBPORTS_KEYRING_FINGERPRINT=A8DF67CB20262175118B863720049BF75A816E99
+UBPORTS_KEYRING_SHA256=b9834f239d7eef9c919292b454f4ecb5098b969704cdc6ea91d5ccc652bce0ca
 curl -fsSL -o "$KEYRING" "$KEYRING_SOURCE"
 test -s "$KEYRING"
 chmod 0644 "$KEYRING"
@@ -115,6 +115,9 @@ chmod 0700 "$GNUPGHOME"
 gpg --batch --no-options --no-default-keyring --homedir "$GNUPGHOME" --with-colons --show-keys "$KEYRING" \
     | awk -F: '$1 == "fpr" { print $10 }' \
     | grep -Fxq "$UBPORTS_KEYRING_FINGERPRINT"
+UBPORTS_KEYRING_SOURCE_SHA256="$(sha256sum "$KEYRING" | cut -d' ' -f1)"
+printf 'UBPORTS_KEYRING_SHA256=%s UBPORTS_KEYRING_SOURCE_SHA256=%s\n' "$UBPORTS_KEYRING_SHA256" "$UBPORTS_KEYRING_SOURCE_SHA256"
+test "$UBPORTS_KEYRING_SOURCE_SHA256" = "$UBPORTS_KEYRING_SHA256" || { printf 'verified keyring SHA256 mismatch\n' >&2; exit 1; }
 UBPORTS_SOURCES="$SCRATCH/ubports.list"
 printf 'deb [signed-by=%s] https://repo2.ubports.com/ 24.04-2.x main\n' "$KEYRING_IN_CHROOT" > "$UBPORTS_SOURCES"
 
@@ -141,7 +144,7 @@ mmdebstrap \
     --setup-hook='test -f "$1/etc/apt/trusted.gpg.d/ubports.gpg"' \
     --setup-hook='test -s "$1/etc/apt/trusted.gpg.d/ubports.gpg"' \
     --setup-hook='test -r "$1/etc/apt/trusted.gpg.d/ubports.gpg"' \
-    --setup-hook="set +e; root=\$1; target=\"\$root/etc/apt/trusted.gpg.d/ubports.gpg\"; source=\"$KEYRING\"; source_readable=FAIL; [ -r \"\$source\" ] && source_readable=PASS; copy_readable=FAIL; [ -r \"\$target\" ] && copy_readable=PASS; source_size=\$(wc -c < \"\$source\" 2>/dev/null); [ -n \"\$source_size\" ] || source_size=UNPROVEN; copy_size=\$(wc -c < \"\$target\" 2>/dev/null); [ -n \"\$copy_size\" ] || copy_size=UNPROVEN; source_sha256=\$(sha256sum \"\$source\" 2>/dev/null | cut -d' ' -f1); [ -n \"\$source_sha256\" ] || source_sha256=UNPROVEN; copy_sha256=\$(sha256sum \"\$target\" 2>/dev/null | cut -d' ' -f1); [ -n \"\$copy_sha256\" ] || copy_sha256=UNPROVEN; printf 'HOOK_ROOT_PATH=%s SOURCE_KEYRING=%s CHROOT_COPY=%s\\n' \"\$root\" \"\$source\" \"\$target\"; printf 'SOURCE_KEYRING_READABLE=%s CHROOT_COPY_READABLE=%s\\n' \"\$source_readable\" \"\$copy_readable\"; printf 'SOURCE_SIZE=%s CHROOT_COPY_SIZE=%s\\n' \"\$source_size\" \"\$copy_size\"; printf 'SOURCE_SHA256=%s CHROOT_COPY_SHA256=%s\\n' \"\$source_sha256\" \"\$copy_sha256\"; cmp_rc=125; if command -v cmp >/dev/null 2>&1; then cmp -s \"\$source\" \"\$target\"; cmp_rc=\$?; fi; printf 'CMP_EXIT_CODE=%s\\n' \"\$cmp_rc\"; if [ \"\$cmp_rc\" -eq 0 ]; then printf 'CMP_RESULT=IDENTICAL\\n'; elif [ \"\$cmp_rc\" -eq 1 ]; then printf 'CMP_RESULT=DIFFERENT\\n'; else printf 'CMP_RESULT=ERROR\\n'; fi; if [ \"\$cmp_rc\" -eq 0 ]; then exit 0; elif [ \"\$cmp_rc\" -eq 1 ]; then printf 'keyring copy differs from verified source keyring\\n' >&2; else printf 'keyring byte comparison check failed (not a byte mismatch)\\n' >&2; fi; exit 1" \
+    --setup-hook="set +e; target=\"\$1/etc/apt/trusted.gpg.d/ubports.gpg\"; copy_size=\$(wc -c < \"\$target\" 2>/dev/null); copy_sha256=\$(sha256sum \"\$target\" 2>/dev/null | cut -d' ' -f1); printf 'CHROOT_COPY_SIZE=%s CHROOT_COPY_SHA256=%s KEYRING_SHA256=%s\n' \"\$copy_size\" \"\$copy_sha256\" $UBPORTS_KEYRING_SHA256; if [ -n \"\$copy_sha256\" ] && [ \"\$copy_sha256\" = $UBPORTS_KEYRING_SHA256 ]; then printf 'KEYRING_COPY_SHA256_MATCH=PASS\n'; exit 0; fi; printf 'KEYRING_COPY_SHA256_MATCH=FAIL keyring copy check failed\n' >&2; exit 1" \
     noble "$TARBALL" \
     http://ports.ubuntu.com/ubuntu-ports \
     "$UBPORTS_SOURCES"
