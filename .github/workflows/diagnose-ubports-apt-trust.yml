@@ -30,7 +30,11 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             mmdebstrap qemu-user-static binfmt-support arch-test uidmap \
             gpgv gnupg curl ca-certificates tar coreutils findutils diffutils binutils strace
-          test "$(mmdebstrap --version | awk 'NR==1 {print $2}')" = 1.4.3-6
+          mmdebstrap --version
+          dpkg-query -W -f='${Version}\n' mmdebstrap
+          gpgv --version | awk 'NR==1 {print}'
+          test "$(mmdebstrap --version | awk 'NR==1 {print $2}')" = 1.4.3
+          test "$(dpkg-query -W -f='${Version}' mmdebstrap)" = 1.4.3-6
           test "$(gpgv --version | awk 'NR==1 {print $3}')" = 2.4.4
 
       - name: Run isolated diagnostic A/B; no rootfs/artifact
