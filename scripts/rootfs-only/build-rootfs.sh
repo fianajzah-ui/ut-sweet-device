@@ -100,6 +100,7 @@ command -v dpkg-query
 
 # Pinned Ubuntu noble + UBports 24.04-2.x sources and UBports keyring. Do not weaken apt signature checks.
 KEYRING="$SCRATCH/ubports.gpg"
+KEYRING_IN_CHROOT=/etc/apt/trusted.gpg.d/ubports.gpg
 KEYRING_SOURCE=https://repo2.ubports.com/keyring.gpg
 UBPORTS_KEYRING_FINGERPRINT=A8DF67CB20262175118B863720049BF75A816E99
 curl -fsSL -o "$KEYRING" "$KEYRING_SOURCE"
@@ -113,7 +114,7 @@ gpg --batch --no-options --no-default-keyring --homedir "$GNUPGHOME" --with-colo
     | awk -F: '$1 == "fpr" { print $10 }' \
     | grep -Fxq "$UBPORTS_KEYRING_FINGERPRINT"
 UBPORTS_SOURCES="$SCRATCH/ubports.list"
-printf 'deb [signed-by=%s] https://repo2.ubports.com/ 24.04-2.x main\n' "$KEYRING" > "$UBPORTS_SOURCES"
+printf 'deb [signed-by=%s] https://repo2.ubports.com/ 24.04-2.x main\n' "$KEYRING_IN_CHROOT" > "$UBPORTS_SOURCES"
 
 PACKAGES=(
     ubuntu-touch-mainline ubuntu-touch-core-mainline ubuntu-minimal
@@ -135,7 +136,10 @@ mmdebstrap \
     --setup-hook='mkdir -p "$1/etc/apt/trusted.gpg.d"' \
     --setup-hook="copy-in $KEYRING /etc/apt/trusted.gpg.d" \
     --setup-hook='chmod 0644 "$1/etc/apt/trusted.gpg.d/ubports.gpg"' \
-    --customize-hook="sed -i 's|signed-by=$KEYRING|signed-by=/etc/apt/trusted.gpg.d/ubports.gpg|g' \"\$1/etc/apt/sources.list\"" \
+    --setup-hook='test -f "$1/etc/apt/trusted.gpg.d/ubports.gpg"' \
+    --setup-hook='test -s "$1/etc/apt/trusted.gpg.d/ubports.gpg"' \
+    --setup-hook='test -r "$1/etc/apt/trusted.gpg.d/ubports.gpg"' \
+    --setup-hook="gpg --batch --no-options --no-default-keyring --homedir \"$GNUPGHOME\" --with-colons --show-keys \"\$1/etc/apt/trusted.gpg.d/ubports.gpg\" | awk -F: '\$1 == \"fpr\" { print \$10 }' | grep -Fxq \"$UBPORTS_KEYRING_FINGERPRINT\"" \
     noble "$TARBALL" \
     http://ports.ubuntu.com/ubuntu-ports \
     "$UBPORTS_SOURCES"
