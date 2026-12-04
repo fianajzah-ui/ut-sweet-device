@@ -29,13 +29,24 @@ BOOT="$KERNEL_ARTIFACT_DIR/build/arch/arm64/boot"
 [[ -f "$ART/manifest.json" && -f "$ART/SHA256SUMS" && -f "$ART/config-used.config" ]]
 [[ -f "$BOOT/Image" && -f "$BOOT/dts/qcom/sm7150-xiaomi-sweet.dtb" ]]
 printf '%s  %s\n' "$CONFIG_SHA256" "$ART/config-used.config" | sha256sum -c -
-grep -qx "\"kernel_repo\": \"$KERNEL_REPO\"" "$ART/manifest.json"
-grep -qx "\"kernel_branch\": \"$KERNEL_BRANCH\"" "$ART/manifest.json"
-grep -qx "\"kernel_commit\": \"$KERNEL_COMMIT\"" "$ART/manifest.json"
-grep -qx "\"config_sha256\": \"$CONFIG_SHA256\"" "$ART/manifest.json"
-grep -qx "\"kernel_release\": \"$KERNEL_RELEASE\"" "$ART/manifest.json"
-grep -qx '"build_status": "success"' "$ART/manifest.json"
-grep -qx '"config_restored_and_verified": "PASS"' "$ART/manifest.json"
+python3 - "$ART/manifest.json" "$KERNEL_REPO" "$KERNEL_BRANCH" "$KERNEL_COMMIT" "$CONFIG_SHA256" "$KERNEL_RELEASE" <<'PY'
+import json, sys
+path, repo, branch, commit, config, release = sys.argv[1:]
+with open(path, encoding='utf-8') as f:
+    m = json.load(f)
+expected = {
+    'kernel_repo': repo,
+    'kernel_branch': branch,
+    'kernel_commit': commit,
+    'config_sha256': config,
+    'kernel_release': release,
+    'build_status': 'success',
+    'config_restored_and_verified': 'PASS',
+}
+for key, value in expected.items():
+    if m.get(key) != value:
+        raise SystemExit(f'kernel provenance mismatch: {key}={m.get(key)!r}, expected {value!r}')
+PY
 (
     cd "$KERNEL_ARTIFACT_DIR"
     sha256sum -c artifacts/SHA256SUMS
