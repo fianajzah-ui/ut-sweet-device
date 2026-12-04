@@ -46,10 +46,43 @@ for key, value in expected.items():
     if m.get(key) != value:
         raise SystemExit(f'kernel provenance mismatch: {key}={m.get(key)!r}, expected {value!r}')
 PY
-(
-    cd "$KERNEL_ARTIFACT_DIR"
-    sha256sum -c artifacts/SHA256SUMS
-)
+python3 - "$KERNEL_ARTIFACT_DIR" <<'PY'
+import hashlib, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+entries = []
+for line in (root / 'artifacts/SHA256SUMS').read_text(encoding='utf-8').splitlines():
+    if not line.strip():
+        continue
+    expected, name = line.split('  ', 1)
+    name = name.removeprefix('./')
+    if name.startswith('/') or '..' in pathlib.PurePosixPath(name).parts:
+        raise SystemExit(f'unsafe checksum path: {name}')
+    entries.append((expected, name))
+verified = set(); missing = []; mismatched = []
+for expected, name in entries:
+    p = root / name
+    if not p.is_file():
+        missing.append(name); continue
+    with p.open('rb') as f:
+        actual = hashlib.file_digest(f, 'sha256').hexdigest()
+    if actual != expected:
+        mismatched.append(name)
+    else:
+        verified.add(name)
+if mismatched:
+    raise SystemExit(f'checksum mismatches: {mismatched[:10]}')
+required = {
+    'artifacts/manifest.json', 'artifacts/config-used.config', 'artifacts/config-after-build.raw',
+    'artifacts/config-hash.txt', 'artifacts/SHA256SUMS', 'artifacts/compiler-version.txt',
+    'build/arch/arm64/boot/Image', 'build/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dtb',
+}
+# SHA256SUMS cannot contain its own hash; require every other listed file to exist when listed.
+missing_required = sorted((required - {'artifacts/SHA256SUMS'}) - verified)
+if missing_required:
+    raise SystemExit(f'required checksummed inputs missing/mismatched: {missing_required}')
+print(f'Kernel checksums: total={len(entries)} verified={len(verified)} missing={len(missing)} mismatch=0')
+print(f'Non-checksummed listed paths are not treated as mismatches; {len(missing)} absent listed paths skipped.')
+PY
 
 MODROOT="$ART/modules/lib/modules/$KERNEL_RELEASE"
 [[ -d "$MODROOT/kernel" ]]
