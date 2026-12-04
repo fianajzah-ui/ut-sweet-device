@@ -99,6 +99,8 @@ command -v e2fsck
 command -v dpkg-query
 
 # Pinned Ubuntu noble + UBports 24.04-2.x sources and UBports keyring. Do not weaken apt signature checks.
+command -v cmp
+command -v sha256sum
 KEYRING="$SCRATCH/ubports.gpg"
 KEYRING_IN_CHROOT=/etc/apt/trusted.gpg.d/ubports.gpg
 KEYRING_SOURCE=https://repo2.ubports.com/keyring.gpg
@@ -139,7 +141,7 @@ mmdebstrap \
     --setup-hook='test -f "$1/etc/apt/trusted.gpg.d/ubports.gpg"' \
     --setup-hook='test -s "$1/etc/apt/trusted.gpg.d/ubports.gpg"' \
     --setup-hook='test -r "$1/etc/apt/trusted.gpg.d/ubports.gpg"' \
-    --setup-hook="cmp -s \"$KEYRING\" \"\$1/etc/apt/trusted.gpg.d/ubports.gpg\"" \
+    --setup-hook="set +e; root=\$1; target=\"\$root/etc/apt/trusted.gpg.d/ubports.gpg\"; source=\"$KEYRING\"; source_readable=FAIL; [ -r \"\$source\" ] && source_readable=PASS; copy_readable=FAIL; [ -r \"\$target\" ] && copy_readable=PASS; source_size=\$(wc -c < \"\$source\" 2>/dev/null); [ -n \"\$source_size\" ] || source_size=UNPROVEN; copy_size=\$(wc -c < \"\$target\" 2>/dev/null); [ -n \"\$copy_size\" ] || copy_size=UNPROVEN; source_sha256=\$(sha256sum \"\$source\" 2>/dev/null | cut -d' ' -f1); [ -n \"\$source_sha256\" ] || source_sha256=UNPROVEN; copy_sha256=\$(sha256sum \"\$target\" 2>/dev/null | cut -d' ' -f1); [ -n \"\$copy_sha256\" ] || copy_sha256=UNPROVEN; printf 'HOOK_ROOT_PATH=%s SOURCE_KEYRING=%s CHROOT_COPY=%s\\n' \"\$root\" \"\$source\" \"\$target\"; printf 'SOURCE_KEYRING_READABLE=%s CHROOT_COPY_READABLE=%s\\n' \"\$source_readable\" \"\$copy_readable\"; printf 'SOURCE_SIZE=%s CHROOT_COPY_SIZE=%s\\n' \"\$source_size\" \"\$copy_size\"; printf 'SOURCE_SHA256=%s CHROOT_COPY_SHA256=%s\\n' \"\$source_sha256\" \"\$copy_sha256\"; cmp_rc=125; if command -v cmp >/dev/null 2>&1; then cmp -s \"\$source\" \"\$target\"; cmp_rc=\$?; fi; printf 'CMP_EXIT_CODE=%s\\n' \"\$cmp_rc\"; if [ \"\$cmp_rc\" -eq 0 ]; then printf 'CMP_RESULT=IDENTICAL\\n'; elif [ \"\$cmp_rc\" -eq 1 ]; then printf 'CMP_RESULT=DIFFERENT\\n'; else printf 'CMP_RESULT=ERROR\\n'; fi; if [ \"\$cmp_rc\" -eq 0 ]; then exit 0; elif [ \"\$cmp_rc\" -eq 1 ]; then printf 'keyring copy differs from verified source keyring\\n' >&2; else printf 'keyring byte comparison check failed (not a byte mismatch)\\n' >&2; fi; exit 1" \
     noble "$TARBALL" \
     http://ports.ubuntu.com/ubuntu-ports \
     "$UBPORTS_SOURCES"
