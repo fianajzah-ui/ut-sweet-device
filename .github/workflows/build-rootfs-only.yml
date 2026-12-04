@@ -43,7 +43,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            mmdebstrap qemu-user-static binfmt-support e2fsprogs uidmap \
+            mmdebstrap qemu-user-static binfmt-support e2fsprogs uidmap arch-test \
             curl ca-certificates gpgv tar coreutils findutils diffutils binutils
           command -v mmdebstrap
           command -v qemu-aarch64-static
