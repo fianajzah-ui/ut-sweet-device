@@ -111,7 +111,7 @@ chmod 0700 "$GNUPGHOME"
 gpg --batch --no-options --no-default-keyring --homedir "$GNUPGHOME" --with-colons --show-keys "$KEYRING" \
     | awk -F: '$1 == "fpr" { print $10 }' \
     | grep -Fxq "$UBPORTS_KEYRING_FINGERPRINT"
-UBPORTS_SOURCES="$SCRATCH/ubports.sources"
+UBPORTS_SOURCES="$SCRATCH/ubports.list"
 printf '%s\n' 'deb [signed-by=/etc/apt/trusted.gpg.d/ubports.gpg] http://repo.ubports.com/ 24.04-2.x main' > "$UBPORTS_SOURCES"
 
 PACKAGES=(
