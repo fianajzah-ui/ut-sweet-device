@@ -118,6 +118,42 @@ gpg --batch --no-options --no-default-keyring --homedir "$GNUPGHOME" --with-colo
 UBPORTS_KEYRING_SOURCE_SHA256="$(sha256sum "$KEYRING" | cut -d' ' -f1)"
 printf 'UBPORTS_KEYRING_SHA256=%s UBPORTS_KEYRING_SOURCE_SHA256=%s\n' "$UBPORTS_KEYRING_SHA256" "$UBPORTS_KEYRING_SOURCE_SHA256"
 test "$UBPORTS_KEYRING_SOURCE_SHA256" = "$UBPORTS_KEYRING_SHA256" || { printf 'verified keyring SHA256 mismatch\n' >&2; exit 1; }
+
+# Read-only _apt keyring access diagnostics; no keyring or APT configuration changes.
+set +e
+KEYRING_SHA256_BEFORE="$(sha256sum "$KEYRING" | cut -d' ' -f1)"
+namei -l "$KEYRING"
+namei_rc=$?
+printf 'NAMEI_RC=%s\n' "$namei_rc"
+runuser -u _apt -- test -r "$KEYRING"
+read_rc=$?
+printf 'APT_READ_RC=%s\n' "$read_rc"
+DIAG_DIR="$(mktemp -d)"
+chmod 0755 "$DIAG_DIR"
+INRELEASE="$DIAG_DIR/InRelease"
+GPGV_STDERR="$DIAG_DIR/gpgv.stderr"
+: > "$GPGV_STDERR"
+curl -fsSL https://repo2.ubports.com/dists/24.04-2.x/InRelease -o "$INRELEASE"
+curl_rc=$?
+printf 'CURL_RC=%s\n' "$curl_rc"
+gpgv_rc=NOT_RUN
+if [ "$curl_rc" -eq 0 ]; then
+    chmod 0644 "$INRELEASE"
+    runuser -u _apt -- test -r "$INRELEASE"
+    inrelease_read_rc=$?
+    printf 'INRELEASE_APT_READ_RC=%s\n' "$inrelease_read_rc"
+    runuser -u _apt -- gpgv --keyring "$KEYRING" "$INRELEASE" >/dev/null 2>"$GPGV_STDERR"
+    gpgv_rc=$?
+fi
+printf 'GPGV_RC=%s\n' "$gpgv_rc"
+printf '%s\n' '--- GPGV_STDERR_BEGIN ---'
+cat "$GPGV_STDERR"
+printf '%s\n' '--- GPGV_STDERR_END ---'
+KEYRING_SHA256_AFTER="$(sha256sum "$KEYRING" | cut -d' ' -f1)"
+printf 'KEYRING_SHA256_BEFORE=%s\n' "$KEYRING_SHA256_BEFORE"
+printf 'KEYRING_SHA256_AFTER=%s\n' "$KEYRING_SHA256_AFTER"
+set -e
+
 UBPORTS_SOURCES="$SCRATCH/ubports.list"
 printf 'deb [signed-by=%s] https://repo2.ubports.com/ 24.04-2.x main\n' "$KEYRING_IN_CHROOT" > "$UBPORTS_SOURCES"
 UBPORTS_SOURCES_BOOTSTRAP="$SCRATCH/ubports-bootstrap.list"
