@@ -373,46 +373,46 @@ jobs:
             WORKFLOW_CONTRACT_VALIDATION=UNPROVEN
             if ! command -v python3 >/dev/null 2>&1; then printf 'STATIC_VALIDATION=FAIL python3 unavailable\n'; STATIC_VALIDATION=FAIL; return 0; fi
             python3 - "$GITHUB_WORKSPACE/.github/workflows/diagnose-runner-chroot-verification.yml" "$RUNNER_TEMP" <<'PYSTATIC'
-import os,re,subprocess,sys,tempfile
-try:
-    import yaml
-except Exception as e:
-    print('YAML_VALIDATION=FAIL PyYAML unavailable: '+str(e)); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
-path=sys.argv[1]; temp=sys.argv[2]
-try:
-    text=open(path,encoding='utf-8').read(); doc=yaml.safe_load(text)
-    assert isinstance(doc,dict) and isinstance(doc.get('jobs'),dict)
-    triggers=doc.get('on',doc.get(True)); assert isinstance(triggers,dict) and 'workflow_dispatch' in triggers
-    job=doc['jobs']['chroot-verification']; assert job['runs-on']=='ubuntu-24.04' and float(job['timeout-minutes'])<=10
-    assert doc.get('permissions')=={'contents':'read'} and isinstance(doc.get('steps',[]),list)
-    assert not re.search(r'(?m)^\s*set\s+(?:-[A-Za-z]*e[A-Za-z]*|-e)\b',text) and 'set -e ' not in text
-    steps=doc['jobs']['chroot-verification']['steps']; scripts=[]
-    for step in steps:
-        if 'run' in step:
-            shell=step.get('shell','bash'); assert isinstance(step['run'],str)
-            if shell=='bash' or shell.startswith('bash '): scripts.append(step['run'])
-    assert scripts
-    print('YAML_VALIDATION=PASS'); print('WORKFLOW_TRIGGER_RUNNER_TIMEOUT_PERMISSION=PASS')
-except Exception as e:
-    print('YAML_VALIDATION=FAIL '+str(e)); print('WORKFLOW_CONTRACT_VALIDATION=FAIL'); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
-for fn in ('run_chroot_probe','run_scratch_mount_probe','run_dependency_audit','run_capability_audit'):
-    if not re.search(r'(?m)^\s*'+re.escape(fn)+r'\s*\(\s*\)\s*\{',text): print('WORKFLOW_CONTRACT_VALIDATION=FAIL missing '+fn); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
-for forbidden in ('mknod','mkfs','mke2fs','trusted=yes'):
-    if re.search(r'(?m)^\s*(?:sudo\s+-n\s+)?'+re.escape(forbidden)+r'\b',text): print('WORKFLOW_CONTRACT_VALIDATION=FAIL '+forbidden); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
-print('WORKFLOW_CONTRACT_VALIDATION=PASS')
-ok=True
-with tempfile.TemporaryDirectory(dir=temp,prefix='map40p-static-') as td:
-    for i,script in enumerate(scripts):
-        p=os.path.join(td,'inline-'+str(i)+'.sh'); open(p,'w',encoding='utf-8').write(script)
-        r=subprocess.run(['bash','-n',p],text=True,capture_output=True)
-        print('SHELL_SCRIPT='+str(i+1)+' BASH_N_RC='+str(r.returncode))
-        if r.stdout: print(r.stdout,end='')
-        if r.stderr: print(r.stderr,end='')
-        if r.returncode: print('SHELL_VALIDATION=FAIL script='+str(i+1)+' exit_code='+str(r.returncode)); ok=False
-print('SHELL_VALIDATION='+('PASS' if ok else 'FAIL'))
-if not ok: print('STATIC_VALIDATION=FAIL'); sys.exit(1)
-print('STATIC_VALIDATION=PASS')
-PYSTATIC
+          import os,re,subprocess,sys,tempfile
+          try:
+              import yaml
+          except Exception as e:
+              print('YAML_VALIDATION=FAIL PyYAML unavailable: '+str(e)); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
+          path=sys.argv[1]; temp=sys.argv[2]
+          try:
+              text=open(path,encoding='utf-8').read(); doc=yaml.safe_load(text)
+              assert isinstance(doc,dict) and isinstance(doc.get('jobs'),dict)
+              triggers=doc.get('on',doc.get(True)); assert isinstance(triggers,dict) and 'workflow_dispatch' in triggers
+              job=doc['jobs']['chroot-verification']; assert job['runs-on']=='ubuntu-24.04' and float(job['timeout-minutes'])<=10
+              assert doc.get('permissions')=={'contents':'read'} and isinstance(doc.get('steps',[]),list)
+              assert not re.search(r'(?m)^\s*set\s+(?:-[A-Za-z]*e[A-Za-z]*|-e)\b',text) and 'set -e ' not in text
+              steps=doc['jobs']['chroot-verification']['steps']; scripts=[]
+              for step in steps:
+                  if 'run' in step:
+                      shell=step.get('shell','bash'); assert isinstance(step['run'],str)
+                      if shell=='bash' or shell.startswith('bash '): scripts.append(step['run'])
+              assert scripts
+              print('YAML_VALIDATION=PASS'); print('WORKFLOW_TRIGGER_RUNNER_TIMEOUT_PERMISSION=PASS')
+          except Exception as e:
+              print('YAML_VALIDATION=FAIL '+str(e)); print('WORKFLOW_CONTRACT_VALIDATION=FAIL'); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
+          for fn in ('run_chroot_probe','run_scratch_mount_probe','run_dependency_audit','run_capability_audit'):
+              if not re.search(r'(?m)^\s*'+re.escape(fn)+r'\s*\(\s*\)\s*\{',text): print('WORKFLOW_CONTRACT_VALIDATION=FAIL missing '+fn); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
+          for forbidden in ('mknod','mkfs','mke2fs','trusted=yes'):
+              if re.search(r'(?m)^\s*(?:sudo\s+-n\s+)?'+re.escape(forbidden)+r'\b',text): print('WORKFLOW_CONTRACT_VALIDATION=FAIL '+forbidden); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
+          print('WORKFLOW_CONTRACT_VALIDATION=PASS')
+          ok=True
+          with tempfile.TemporaryDirectory(dir=temp,prefix='map40p-static-') as td:
+              for i,script in enumerate(scripts):
+                  p=os.path.join(td,'inline-'+str(i)+'.sh'); open(p,'w',encoding='utf-8').write(script)
+                  r=subprocess.run(['bash','-n',p],text=True,capture_output=True)
+                  print('SHELL_SCRIPT='+str(i+1)+' BASH_N_RC='+str(r.returncode))
+                  if r.stdout: print(r.stdout,end='')
+                  if r.stderr: print(r.stderr,end='')
+                  if r.returncode: print('SHELL_VALIDATION=FAIL script='+str(i+1)+' exit_code='+str(r.returncode)); ok=False
+          print('SHELL_VALIDATION='+('PASS' if ok else 'FAIL'))
+          if not ok: print('STATIC_VALIDATION=FAIL'); sys.exit(1)
+          print('STATIC_VALIDATION=PASS')
+          PYSTATIC
             local static_rc=$?
             # The Python checker emits the canonical statuses; independently preserve its exit code here.
             if [ "$static_rc" -eq 0 ]; then STATIC_VALIDATION=PASS; else STATIC_VALIDATION=FAIL; fi
