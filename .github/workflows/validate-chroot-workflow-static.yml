@@ -1,0 +1,88 @@
+name: validate chroot workflow static syntax
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TARGET_COMMIT: b85a6552a1eeaad6edefdb92e477fe48962b167f
+  TARGET_WORKFLOW: .github/workflows/diagnose-runner-chroot-verification.yml
+
+jobs:
+  static-validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_COMMIT }}
+          fetch-depth: 0
+
+      - name: Parse only; never execute target workflow
+        shell: bash
+        run: |
+          set -uo pipefail
+          set +e
+          python3 - "$TARGET_WORKFLOW" "$TARGET_COMMIT" "$RUNNER_TEMP" <<'PY'
+          import ast,os,re,subprocess,sys,tempfile,textwrap
+          from pathlib import Path
+          ok=True
+          print('TARGET_COMMIT='+sys.argv[2])
+          print('SOURCE='+sys.argv[1]+'@'+sys.argv[2])
+          try:
+              import yaml
+              text=Path(sys.argv[1]).read_text(encoding='utf-8')
+              doc=yaml.safe_load(text)
+              assert isinstance(doc,dict) and doc.get('name')
+              assert isinstance(doc.get('jobs'),dict) and doc['jobs']
+              triggers=doc.get('on',doc.get(True))
+              assert isinstance(triggers,dict) and 'workflow_dispatch' in triggers
+              print('YAML_PARSE=PASS'); print('NAME=PASS'); print('WORKFLOW_DISPATCH=PASS'); print('JOBS=PASS')
+          except Exception as e:
+              print('YAML_PARSE=FAIL '+str(e)); print('WORKFLOW_DISPATCH=UNPROVEN'); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
+          runs=[]; steps_ok=True
+          for job in doc['jobs'].values():
+              if not isinstance(job,dict) or not isinstance(job.get('steps'),list) or not job['steps']:
+                  steps_ok=False; continue
+              for step in job['steps']:
+                  if not isinstance(step,dict): steps_ok=False; continue
+                  if 'run' in step:
+                      if not isinstance(step['run'],str) or not step['run']: steps_ok=False
+                      else: runs.append(step['run'])
+          if steps_ok and runs: print('STEPS=PASS')
+          else: print('STEPS=FAIL'); ok=False
+          if not runs: print('RUN_BLOCK_EXTRACTION=FAIL'); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
+          print('RUN_BLOCK_EXTRACTION=PASS count='+str(len(runs)))
+          td=tempfile.mkdtemp(dir=sys.argv[3],prefix='chroot-static-')
+          for i,script in enumerate(runs,1):
+              p=Path(td)/('block-'+str(i)+'.sh'); p.write_text(script,encoding='utf-8')
+              try:
+                  r=subprocess.run(['bash','-n',str(p)],text=True,capture_output=True)
+                  print('BASH_SYNTAX block='+str(i)+' rc='+str(r.returncode)+' status='+('PASS' if r.returncode==0 else 'FAIL'))
+                  if r.stdout: print(r.stdout,end='')
+                  if r.stderr: print(r.stderr,end='')
+                  if r.returncode!=0: ok=False
+              except Exception as e:
+                  print('BASH_SYNTAX block='+str(i)+' status=UNPROVEN '+str(e)); ok=False
+          run_text='\n'.join(runs); lines=run_text.splitlines(); opens=[]; closes=[]
+          for i,line in enumerate(lines):
+              if re.search(r"<<-?['\"]?PYSTATIC['\"]?\s*$",line): opens.append(i)
+              if line.strip()=='PYSTATIC': closes.append(i)
+          heredoc=len(opens)==1 and len(closes)==1 and opens[0]<closes[0]
+          # The target opener is inside a Bash run block; matching delimiter and bash -n are both checked.
+          if heredoc: print('PYSTATIC_HEREDOC=PASS'); print('PYSTATIC_DELIMITERS=PASS')
+          else: print('PYSTATIC_HEREDOC=FAIL'); print('PYSTATIC_DELIMITERS=FAIL'); ok=False
+          if heredoc:
+              code=textwrap.dedent('\n'.join(lines[opens[0]+1:closes[0]])+'\n')
+              try:
+                  ast.parse(code,filename='PYSTATIC'); print('PYTHON_SYNTAX=PASS')
+              except Exception as e:
+                  print('PYTHON_SYNTAX=FAIL '+str(e)); ok=False
+          else: print('PYTHON_SYNTAX=UNPROVEN')
+          print('STATIC_VALIDATION='+('PASS' if ok and steps_ok else 'FAIL'))
+          sys.exit(0 if ok and steps_ok else 1)
+          PY
