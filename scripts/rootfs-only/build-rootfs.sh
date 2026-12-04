@@ -130,7 +130,7 @@ mmdebstrap \
     --components=main,restricted,universe,multiverse \
     --include="${PACKAGES[*]}" \
     --skip=setup/mknod,tar-in/mknod,chroot/mount/dev \
-    --setup-hook='mkdir -p "$1/etc/apt/trusted.gpg.d"' \
+    --setup-hook='mkdir -p "$2/etc/apt/trusted.gpg.d"' \
     --setup-hook="copy-in $KEYRING /etc/apt/trusted.gpg.d/ubports.gpg" \
     noble "$TARBALL" \
     http://ports.ubuntu.com/ubuntu-ports \
