@@ -139,7 +139,7 @@ mmdebstrap \
     --setup-hook='test -f "$1/etc/apt/trusted.gpg.d/ubports.gpg"' \
     --setup-hook='test -s "$1/etc/apt/trusted.gpg.d/ubports.gpg"' \
     --setup-hook='test -r "$1/etc/apt/trusted.gpg.d/ubports.gpg"' \
-    --setup-hook="gpg --batch --no-options --no-default-keyring --homedir \"$GNUPGHOME\" --with-colons --show-keys \"\$1/etc/apt/trusted.gpg.d/ubports.gpg\" | awk -F: '\$1 == \"fpr\" { print \$10 }' | grep -Fxq \"$UBPORTS_KEYRING_FINGERPRINT\"" \
+    --setup-hook="cmp -s \"$KEYRING\" \"\$1/etc/apt/trusted.gpg.d/ubports.gpg\"" \
     noble "$TARBALL" \
     http://ports.ubuntu.com/ubuntu-ports \
     "$UBPORTS_SOURCES"
