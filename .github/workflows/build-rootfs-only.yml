@@ -1,0 +1,78 @@
+name: build UT rootfs only sweet (no kernel rebuild)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  rootfs-only:
+    name: Ubuntu Touch 24.04 ARM64 sweet rootfs + scratch UTROOT ext4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    env:
+      KERNEL_ARTIFACT_NAME: ut-sweet-kernel-v7.2-46266355573
+      KERNEL_WORKFLOW_RUN_ID: "46266355573"
+      KERNEL_ARTIFACT_ID: "15313048331"
+      KERNEL_RELEASE: 7.1.0-sm7150+
+      KERNEL_MODULE_COUNT: "893"
+      KERNEL_COMMIT: fd78d17954a86ea6ceb0c535e618ea129e09f8dd
+      CONFIG_SHA256: c260b3af022f0a6e851bb6706574a82d4eaf482fec3b9277b4d91ca91c2f2527
+      IMAGE_SIZE_MB: "6144"
+
+    steps:
+      - name: Checkout device repository only
+        uses: actions/checkout@v4
+
+      - name: Verify rootfs-only isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test "$(dpkg --print-architecture)" = amd64
+          # No kernel work, initramfs/boot rebuild, flashing, mounts, device nodes, or block-device writes in this workflow.
+          ! grep -nE '(^|[[:space:]])(make|modules_install|mknod|fastboot|edl|lpd)([[:space:]]|$)' <(grep -vE '^[[:space:]]*#' scripts/rootfs-only/build-rootfs.sh)
+          ! grep -nE 'mke2fs[[:space:]][^#]*(/dev/|/dev$)|mkfs|of=/dev/' <(grep -vE '^[[:space:]]*#' scripts/rootfs-only/build-rootfs.sh)
+
+      - name: Install host-only AMD64 tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            mmdebstrap qemu-user-static binfmt-support e2fsprogs uidmap \
+            curl ca-certificates gpgv tar coreutils findutils diffutils binutils
+          command -v mmdebstrap
+          command -v qemu-aarch64-static
+          command -v mke2fs
+          command -v e2fsck
+
+      - name: Download existing immutable KernelArtifactBundle (no rebuild)
+        uses: actions/download-artifact@v4
+        with:
+          repository: fianajzah-ui/ut-sweet-device
+          run-id: ${{ env.KERNEL_WORKFLOW_RUN_ID }}
+          name: ${{ env.KERNEL_ARTIFACT_NAME }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/kernel-artifact
+
+      - name: Build isolated rootfs and scratch ext4 UTROOT image
+        shell: bash
+        env:
+          KERNEL_ARTIFACT_DIR: ${{ runner.temp }}/kernel-artifact
+          OUT_DIR: ${{ github.workspace }}/rootfs-output
+        run: |
+          set -euo pipefail
+          chmod +x scripts/rootfs-only/build-rootfs.sh scripts/fetch-firmware.sh
+          scripts/rootfs-only/build-rootfs.sh
+
+      - name: Upload rootfs-only artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ut-sweet-rootfs-only-${{ github.run_id }}
+          path: rootfs-output
+          if-no-files-found: error
+          retention-days: 30
