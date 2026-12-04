@@ -1,0 +1,157 @@
+name: diagnose GitHub Actions runner capabilities (read-only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capability-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Read-only runner and scratch capability audit
+        shell: bash
+        run: |
+          set -uo pipefail
+          printf '%s\n' '=== HOST / RUNNER IDENTITY ==='
+          printf 'RUNNER_OS=%s\n' "${RUNNER_OS-}"
+          printf 'RUNNER_ARCH=%s\n' "${RUNNER_ARCH-}"
+          printf 'IMAGE_OS=%s\n' "${ImageOS-}"
+          printf 'IMAGE_VERSION=%s\n' "${ImageVersion-}"
+          cat /etc/os-release 2>&1 || true
+          uname -a 2>&1 || true
+          printf 'UNAME_M='; uname -m 2>&1 || true
+          id 2>&1 || true
+          printf 'UID_EFFECTIVE='; id -u 2>&1 || true
+          printf 'GID_EFFECTIVE='; id -g 2>&1 || true
+          printf 'USER='; id -un 2>&1 || true
+          printf 'GROUP='; id -gn 2>&1 || true
+
+          printf '%s\n' '=== sudo -n (no sudo capability inference) ==='
+          command -v sudo 2>&1 || true
+          SUDO_N_RC=0
+          if command -v sudo >/dev/null 2>&1; then
+            sudo -n true 2>&1 || SUDO_N_RC=$?
+          else
+            SUDO_N_RC=127
+          fi
+          printf 'SUDO_N_TRUE_RC=%s\n' "$SUDO_N_RC"
+          printf '%s\n' '=== sudo target identity/capability view (no output claimed as current process) ==='
+          if [ "$SUDO_N_RC" -eq 0 ]; then
+            sudo -n id 2>&1 || true
+            sudo -n sh -c 'printf "SUDO_UID="; id -u; printf "SUDO_GID="; id -g; grep -E "^(CapInh|CapPrm|CapEff|CapBnd|NoNewPrivs):" /proc/self/status' 2>&1 || true
+            if command -v capsh >/dev/null 2>&1; then sudo -n capsh --print 2>&1 || true; fi
+          fi
+
+          printf '%s\n' '=== EFFECTIVE / PERMITTED / BOUNDING CAPABILITIES (HOST current process) ==='
+          grep -E '^(CapInh|CapPrm|CapEff|CapBnd|CapAmb|NoNewPrivs|Seccomp):' /proc/self/status 2>&1 || true
+          CAPEFF=$(awk '/^CapEff:/ {print $2}' /proc/self/status 2>/dev/null)
+          CAPPRM=$(awk '/^CapPrm:/ {print $2}' /proc/self/status 2>/dev/null)
+          CAPBND=$(awk '/^CapBnd:/ {print $2}' /proc/self/status 2>/dev/null)
+          printf 'CAP_EFFECTIVE_HEX=%s\n' "$CAPEFF"
+          printf 'CAP_PERMITTED_HEX=%s\n' "$CAPPRM"
+          printf 'CAP_BOUNDING_HEX=%s\n' "$CAPBND"
+          printf 'CAP_SYS_ADMIN_NUMBER=21\n'
+          command -v capsh 2>&1 || true
+          if command -v capsh >/dev/null 2>&1; then
+            printf 'CAPSH_CURRENT_BEGIN\n'; capsh --print 2>&1 || true; printf 'CAPSH_CURRENT_END\n'
+            printf 'CAP_EFFECTIVE_DECODED_BEGIN\n'; capsh --decode="$CAPEFF" 2>&1 || true; printf 'CAP_EFFECTIVE_DECODED_END\n'
+            printf 'CAP_PERMITTED_DECODED_BEGIN\n'; capsh --decode="$CAPPRM" 2>&1 || true; printf 'CAP_PERMITTED_DECODED_END\n'
+            printf 'CAP_BOUNDING_DECODED_BEGIN\n'; capsh --decode="$CAPBND" 2>&1 || true; printf 'CAP_BOUNDING_DECODED_END\n'
+          else
+            printf 'CAPSH=NOT AVAILABLE; no package installed; no capability inference\n'
+          fi
+          printf 'CAP_SYS_ADMIN_EFFECTIVE_MARKER=see decoded CapEff; presence of sudo is not evidence\n'
+
+          printf '%s\n' '=== USER/GID/PID/MOUNT NAMESPACES ==='
+          printf 'UID_MAP_BEGIN\n'; cat /proc/self/uid_map 2>&1 || true; printf 'UID_MAP_END\n'
+          printf 'GID_MAP_BEGIN\n'; cat /proc/self/gid_map 2>&1 || true; printf 'GID_MAP_END\n'
+          printf 'NS_PID='; readlink /proc/self/ns/pid 2>&1 || true
+          printf 'NS_USER='; readlink /proc/self/ns/user 2>&1 || true
+          printf 'NS_MOUNT='; readlink /proc/self/ns/mnt 2>&1 || true
+          printf 'NS_MOUNT_HOST_SYMLINKS_BEGIN\n'; ls -l /proc/self/ns 2>&1 || true; printf 'NS_MOUNT_HOST_SYMLINKS_END\n'
+          printf 'MOUNTINFO_BEGIN\n'; cat /proc/self/mountinfo 2>&1 || true; printf 'MOUNTINFO_END\n'
+
+          printf '%s\n' '=== OPTIONAL VERSIONS (no install, no mmdebstrap execution) ==='
+          printf 'mmdebstrap command: '; command -v mmdebstrap 2>&1 || true
+          if command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f='mmdebstrap_package=${Version}\n' mmdebstrap 2>&1 || true; fi
+          printf 'gpgv command: '; command -v gpgv 2>&1 || true
+          if command -v gpgv >/dev/null 2>&1; then gpgv --version 2>&1 | head -n 1 || true; fi
+          printf 'qemu-aarch64-static command: '; command -v qemu-aarch64-static 2>&1 || true
+          if command -v qemu-aarch64-static >/dev/null 2>&1; then qemu-aarch64-static --version 2>&1 | head -n 1 || true; fi
+          printf 'qemu-aarch64 command: '; command -v qemu-aarch64 2>&1 || true
+          if command -v qemu-aarch64 >/dev/null 2>&1; then qemu-aarch64 --version 2>&1 | head -n 1 || true; fi
+
+          printf '%s\n' '=== NON-DESTRUCTIVE SCRATCH-ONLY CHECKS ==='
+          SCRATCH=$(mktemp -d "${RUNNER_TEMP}/map40i.XXXXXX")
+          MOUNTED=0
+          cleanup() {
+            if [ "$MOUNTED" -eq 1 ]; then
+              if command -v sudo >/dev/null 2>&1; then sudo -n umount "$SCRATCH/mnt" 2>&1 || true; else umount "$SCRATCH/mnt" 2>&1 || true; fi
+            fi
+            case "$SCRATCH" in
+              "${RUNNER_TEMP}"/map40i.*) rm -rf "$SCRATCH" ;;
+              *) printf 'CLEANUP_REFUSED_OUTSIDE_SCRATCH=%s\n' "$SCRATCH" ;;
+            esac
+          }
+          trap cleanup EXIT
+          mkdir -p "$SCRATCH/empty" "$SCRATCH/mnt" "$SCRATCH/chroot/bin"
+          printf 'SCRATCH=%s\n' "$SCRATCH"
+          printf '%s\n' 'No physical device, no block device, no mknod, no mkfs, no mke2fs, no filesystem image, no host mount, no mmdebstrap, no APT.'
+
+          MOUNT_RC=125
+          CAN_SCRATCH_MOUNT=0
+          printf 'MOUNT_TEST=NOT RUN; no safe effective CAP_SYS_ADMIN + sudo -n evidence\n'
+          if [ "$SUDO_N_RC" -eq 0 ] && command -v mount >/dev/null 2>&1 && command -v umount >/dev/null 2>&1; then
+            ROOT_CAPEFF=$(sudo -n sh -c 'awk "/^CapEff:/{print \$2}" /proc/self/status' 2>/dev/null)
+            ROOT_CAPSH=
+            printf 'SUDO_ROOT_CAP_EFFECTIVE_HEX=%s\n' "$ROOT_CAPEFF"
+            if command -v capsh >/dev/null 2>&1; then
+              ROOT_CAPSH=$(sudo -n capsh --decode="$ROOT_CAPEFF" 2>&1 || true)
+              printf 'SUDO_ROOT_CAP_EFFECTIVE_DECODED=%s\n' "$ROOT_CAPSH"
+            fi
+            if printf '%s\n' "$ROOT_CAPSH" | grep -qw cap_sys_admin; then
+              CAN_SCRATCH_MOUNT=1
+              printf 'MOUNT_TEST=scratch-only bind mount attempted with effective CAP_SYS_ADMIN + sudo -n\n'
+            else
+              printf 'MOUNT_TEST=UNPROVEN without effective CAP_SYS_ADMIN; not attempted\n'
+            fi
+            if [ "$CAN_SCRATCH_MOUNT" -eq 1 ]; then
+              MOUNT_RC=0
+              sudo -n mount --bind "$SCRATCH/empty" "$SCRATCH/mnt" 2>&1 || MOUNT_RC=$?
+              printf 'MOUNT_BIND_RC=%s\n' "$MOUNT_RC"
+              if [ "$MOUNT_RC" -eq 0 ]; then
+                MOUNTED=1
+                findmnt "$SCRATCH/mnt" 2>&1 || true
+                printf 'MOUNTINFO_SCRATCH_BEGIN\n'; grep -F "$SCRATCH/mnt" /proc/self/mountinfo 2>&1 || true; printf 'MOUNTINFO_SCRATCH_END\n'
+                sudo -n umount "$SCRATCH/mnt" 2>&1 || true
+                MOUNTED=0
+              fi
+            fi
+          fi
+          printf 'MOUNT_RESULT_RC=%s (only scratch; UNPROVEN if not attempted; FAIL if attempted and nonzero)\n' "$MOUNT_RC"
+
+          CHROOT_RC=125
+          printf 'CHROOT_TEST=NOT RUN; no scratch test shell\n'
+          if [ "$SUDO_N_RC" -eq 0 ] && command -v chroot >/dev/null 2>&1; then
+            cp -aL /bin/sh "$SCRATCH/chroot/bin/sh" 2>&1 || true
+            # Copy only shell runtime libraries reported by ldd into scratch; never mknod.
+            ldd /bin/sh 2>/dev/null | awk '$3 ~ /^\// {print $3} $1 ~ /^\// {print $1}' | while read -r lib; do
+              if [ -f "$lib" ]; then
+                dest="$SCRATCH/chroot$lib"
+                mkdir -p "$(dirname "$dest")"
+                cp -aL "$lib" "$dest" 2>/dev/null || true
+              fi
+            done
+            CHROOT_RC=0
+            sudo -n chroot "$SCRATCH/chroot" /bin/sh -c 'printf "CHROOT_SCRATCH_PROBE=OK\n"; id -u; id -g' 2>&1 || CHROOT_RC=$?
+            printf 'CHROOT_SCRATCH_RC=%s (minimal scratch only; no host changes; no mknod)\n' "$CHROOT_RC"
+          fi
+
+          printf '%s\n' '=== RESULT CLASSIFICATION ==='
+          printf 'Static workflow structure checked separately; no runtime capability inferred from PASS hijau.\n'
+          printf 'sudo -n result, CAP_SYS_ADMIN decoded, scratch mount/chroot results, and versions above are separate evidence.\n'
+          printf 'No CAP_SYS_ADMIN => UNPROVEN/BLOCKED for mode-root prerequisites, not PASS. No mmdebstrap mode-root conclusion.\n'
