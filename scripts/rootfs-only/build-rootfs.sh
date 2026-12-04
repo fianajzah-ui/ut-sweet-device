@@ -125,6 +125,7 @@ PACKAGES=(
 mkdir -p "$ROOTFS"
 mmdebstrap \
     --mode=unshare \
+    --keyring="$KEYRING" \
     --format=tar \
     --architectures=arm64 \
     --variant=minbase \
