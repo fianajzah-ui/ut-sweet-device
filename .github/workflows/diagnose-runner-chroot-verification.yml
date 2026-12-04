@@ -381,20 +381,44 @@ jobs:
           path=sys.argv[1]; temp=sys.argv[2]
           try:
               text=open(path,encoding='utf-8').read(); doc=yaml.safe_load(text)
-              assert isinstance(doc,dict) and isinstance(doc.get('jobs'),dict)
-              triggers=doc.get('on',doc.get(True)); assert isinstance(triggers,dict) and 'workflow_dispatch' in triggers
-              job=doc['jobs']['chroot-verification']; assert job['runs-on']=='ubuntu-24.04' and float(job['timeout-minutes'])<=10
-              assert doc.get('permissions')=={'contents':'read'} and isinstance(doc.get('steps',[]),list)
-              assert not re.search(r'(?m)^\s*set\s+(?:-[A-Za-z]*e[A-Za-z]*|-e)\b',text) and 'set -e ' not in text
-              steps=doc['jobs']['chroot-verification']['steps']; scripts=[]
-              for step in steps:
-                  if 'run' in step:
-                      shell=step.get('shell','bash'); assert isinstance(step['run'],str)
-                      if shell=='bash' or shell.startswith('bash '): scripts.append(step['run'])
-              assert scripts
-              print('YAML_VALIDATION=PASS'); print('WORKFLOW_TRIGGER_RUNNER_TIMEOUT_PERMISSION=PASS')
           except Exception as e:
-              print('YAML_VALIDATION=FAIL '+str(e)); print('WORKFLOW_CONTRACT_VALIDATION=FAIL'); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
+              print('YAML_PARSE=FAIL type='+type(e).__name__+' error='+str(e)); print('YAML_VALIDATION=FAIL'); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
+          print('YAML_PARSE=PASS')
+          ok=True
+          def check(name,condition,actual,expected,error='condition is false'):
+              global ok
+              print('CHECK_NAME='+name); print('ACTUAL='+repr(actual)); print('EXPECTED='+repr(expected)); print('ERROR='+(('none' if condition else error))); print('CHECK_STATUS='+('PASS' if condition else 'FAIL'))
+              if not condition: ok=False
+          check('DOC_IS_DICT',isinstance(doc,dict),type(doc).__name__,'dict')
+          check('JOBS_IS_DICT',isinstance(doc.get('jobs') if isinstance(doc,dict) else None,dict),doc.get('jobs') if isinstance(doc,dict) else None,'dict')
+          triggers=doc.get('on',doc.get(True)) if isinstance(doc,dict) else None
+          check('TRIGGERS_IS_DICT',isinstance(triggers,dict),triggers,'dict')
+          check('WORKFLOW_DISPATCH',isinstance(triggers,dict) and 'workflow_dispatch' in triggers,list(triggers) if isinstance(triggers,dict) else triggers,'workflow_dispatch key')
+          jobs=doc.get('jobs',{}) if isinstance(doc,dict) else {}
+          job=jobs.get('chroot-verification',{}) if isinstance(jobs,dict) else {}
+          check('JOB_EXISTS',isinstance(job,dict) and bool(job),job,'non-empty chroot-verification job')
+          check('RUNS_ON',job.get('runs-on')=='ubuntu-24.04',job.get('runs-on'),'ubuntu-24.04')
+          timeout=job.get('timeout-minutes'); timeout_valid=False
+          try: timeout_valid=float(timeout)<=10
+          except Exception: timeout_valid=False
+          check('TIMEOUT_MINUTES',timeout_valid,timeout,'numeric <= 10')
+          check('PERMISSIONS',doc.get('permissions')=={'contents':'read'},doc.get('permissions'),{'contents':'read'})
+          check('TOP_LEVEL_STEPS_LIST',isinstance(doc.get('steps',[]),list),doc.get('steps',[]),'list')
+          steps=job.get('steps',[]); check('STEPS_IS_LIST',isinstance(steps,list),steps,'list')
+          set_e_match=re.search(r'(?m)^\s*set\s+(?:-[A-Za-z]*e[A-Za-z]*|-e)\b',text); set_e_literal='set -e ' in text
+          check('NO_GLOBAL_SET_E_REGEX',not set_e_match,set_e_match.group(0) if set_e_match else None,'no match')
+          check('NO_GLOBAL_SET_E_LITERAL',not set_e_literal,set_e_literal,'absent')
+          scripts=[]; run_checks_ok=True
+          for i,step in enumerate(steps if isinstance(steps,list) else [],1):
+              if isinstance(step,dict) and 'run' in step:
+                  run_ok=isinstance(step['run'],str); run_checks_ok=run_checks_ok and run_ok
+                  print('CHECK_NAME=RUN_BLOCK_'+str(i)); print('ACTUAL='+repr(step['run'])); print('EXPECTED=string'); print('ERROR='+('none' if run_ok else 'run is not a string')); print('CHECK_STATUS='+('PASS' if run_ok else 'FAIL'))
+                  shell=step.get('shell','bash')
+                  if run_ok and (shell=='bash' or shell.startswith('bash ')): scripts.append(step['run'])
+          check('RUN_STRINGS',run_checks_ok,run_checks_ok,'all run values strings')
+          check('SCRIPTS_NONEMPTY',bool(scripts),scripts,'at least one Bash run block')
+          if not ok: print('YAML_VALIDATION=FAIL'); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
+          print('YAML_VALIDATION=PASS'); print('WORKFLOW_TRIGGER_RUNNER_TIMEOUT_PERMISSION=PASS')
           for fn in ('run_chroot_probe','run_scratch_mount_probe','run_dependency_audit','run_capability_audit'):
               if not re.search(r'(?m)^\s*'+re.escape(fn)+r'\s*\(\s*\)\s*\{',text): print('WORKFLOW_CONTRACT_VALIDATION=FAIL missing '+fn); print('STATIC_VALIDATION=FAIL'); sys.exit(1)
           for forbidden in ('mknod','mkfs','mke2fs','trusted=yes'):
