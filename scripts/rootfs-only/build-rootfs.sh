@@ -120,6 +120,8 @@ printf 'UBPORTS_KEYRING_SHA256=%s UBPORTS_KEYRING_SOURCE_SHA256=%s\n' "$UBPORTS_
 test "$UBPORTS_KEYRING_SOURCE_SHA256" = "$UBPORTS_KEYRING_SHA256" || { printf 'verified keyring SHA256 mismatch\n' >&2; exit 1; }
 UBPORTS_SOURCES="$SCRATCH/ubports.list"
 printf 'deb [signed-by=%s] https://repo2.ubports.com/ 24.04-2.x main\n' "$KEYRING_IN_CHROOT" > "$UBPORTS_SOURCES"
+UBPORTS_SOURCES_BOOTSTRAP="$SCRATCH/ubports-bootstrap.list"
+printf 'deb [signed-by=%s] https://repo2.ubports.com/ 24.04-2.x main\n' "$KEYRING" > "$UBPORTS_SOURCES_BOOTSTRAP"
 
 PACKAGES=(
     ubuntu-touch-mainline ubuntu-touch-core-mainline ubuntu-minimal
@@ -147,10 +149,11 @@ mmdebstrap \
     --setup-hook="set +e; target=\"\$1/etc/apt/trusted.gpg.d/ubports.gpg\"; copy_size=\$(wc -c < \"\$target\" 2>/dev/null); copy_sha256=\$(sha256sum \"\$target\" 2>/dev/null | cut -d' ' -f1); printf 'CHROOT_COPY_SIZE=%s CHROOT_COPY_SHA256=%s KEYRING_SHA256=%s\n' \"\$copy_size\" \"\$copy_sha256\" $UBPORTS_KEYRING_SHA256; if [ -n \"\$copy_sha256\" ] && [ \"\$copy_sha256\" = $UBPORTS_KEYRING_SHA256 ]; then printf 'KEYRING_COPY_SHA256_MATCH=PASS\n'; exit 0; fi; printf 'KEYRING_COPY_SHA256_MATCH=FAIL keyring copy check failed\n' >&2; exit 1" \
     noble "$TARBALL" \
     http://ports.ubuntu.com/ubuntu-ports \
-    "$UBPORTS_SOURCES"
+    "$UBPORTS_SOURCES_BOOTSTRAP"
 
 # Preserve numeric ownership in scratch only; explicitly do not unpack device nodes.
 "${SUDO[@]}" tar -xpf "$TARBALL" -C "$ROOTFS" --exclude='dev/*'
+install -D -m 0644 "$UBPORTS_SOURCES" "$ROOTFS/etc/apt/sources.list.d/ubports.list"
 
 # Reuse pinned sweet firmware helper without changing it; firmware staging is entirely scratch.
 FW_WORK="$SCRATCH/firmware-work"
