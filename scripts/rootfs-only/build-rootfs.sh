@@ -100,9 +100,19 @@ command -v dpkg-query
 
 # Pinned Ubuntu noble + UBports 24.04-2.x sources and UBports keyring. Do not weaken apt signature checks.
 KEYRING="$SCRATCH/ubports.gpg"
-curl -fsSL -o "$KEYRING" https://repo.ubports.com/keyring.gpg
+KEYRING_SOURCE=https://repo.ubports.com/keyring.gpg
+UBPORTS_KEYRING_FINGERPRINT=A8DF67CB20262175118B863720049BF75A816E99
+curl -fsSL -o "$KEYRING" "$KEYRING_SOURCE"
+test -s "$KEYRING"
+command -v gpg
+GNUPGHOME="$SCRATCH/gnupg"
+mkdir -p "$GNUPGHOME"
+chmod 0700 "$GNUPGHOME"
+gpg --batch --no-options --no-default-keyring --homedir "$GNUPGHOME" --with-colons --show-keys "$KEYRING" \
+    | awk -F: '$1 == "fpr" { print $10 }' \
+    | grep -Fxq "$UBPORTS_KEYRING_FINGERPRINT"
 UBPORTS_SOURCES="$SCRATCH/ubports.sources"
-printf '%s\n' 'deb [signed-by=/etc/apt/trusted.gpg] http://repo.ubports.com/ 24.04-2.x main' > "$UBPORTS_SOURCES"
+printf '%s\n' 'deb [signed-by=/etc/apt/trusted.gpg.d/ubports.gpg] http://repo.ubports.com/ 24.04-2.x main' > "$UBPORTS_SOURCES"
 
 PACKAGES=(
     ubuntu-touch-mainline ubuntu-touch-core-mainline ubuntu-minimal
@@ -120,7 +130,8 @@ mmdebstrap \
     --components=main,restricted,universe,multiverse \
     --include="${PACKAGES[*]}" \
     --skip=setup/mknod,tar-in/mknod,chroot/mount/dev \
-    --setup-hook="copy-in $KEYRING /etc/apt/trusted.gpg" \
+    --setup-hook='mkdir -p "$1/etc/apt/trusted.gpg.d"' \
+    --setup-hook="copy-in $KEYRING /etc/apt/trusted.gpg.d/ubports.gpg" \
     noble "$TARBALL" \
     http://ports.ubuntu.com/ubuntu-ports \
     "$UBPORTS_SOURCES"
