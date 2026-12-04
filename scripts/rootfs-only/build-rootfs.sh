@@ -135,7 +135,7 @@ mmdebstrap \
     --setup-hook='mkdir -p "$1/etc/apt/trusted.gpg.d"' \
     --setup-hook="copy-in $KEYRING /etc/apt/trusted.gpg.d" \
     --setup-hook='chmod 0644 "$1/etc/apt/trusted.gpg.d/ubports.gpg"' \
-    --customize-hook="sed -i 's|signed-by=$KEYRING|signed-by=/etc/apt/trusted.gpg.d/ubports.gpg|g' \"$1/etc/apt/sources.list\"" \
+    --customize-hook="sed -i 's|signed-by=$KEYRING|signed-by=/etc/apt/trusted.gpg.d/ubports.gpg|g' \"\$1/etc/apt/sources.list\"" \
     noble "$TARBALL" \
     http://ports.ubuntu.com/ubuntu-ports \
     "$UBPORTS_SOURCES"
