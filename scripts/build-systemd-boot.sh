@@ -31,7 +31,36 @@ if command -v aarch64-linux-gnu-gcc >/dev/null; then CC_BIN=aarch64-linux-gnu-gc
 BUILD="$SRC/build-efi"
 rm -rf "$BUILD"
 # v255 has no gnu-efi option; built-in EFI support only. Can't claim full build here.
-if ! meson setup "$BUILD" "$SRC" -Defi=true -Dbootloader=enabled -Dman=disabled -Dhtml=disabled -Dtests=false -Dinstall-tests=false -Dsbat-distro=; then
+CROSS_FILE="$WORK_DIR/aarch64-linux-gnu.cross"
+cat > "$CROSS_FILE" <<'CROSS'
+[binaries]
+c = 'aarch64-linux-gnu-gcc'
+ar = 'aarch64-linux-gnu-ar'
+strip = 'aarch64-linux-gnu-strip'
+objcopy = 'aarch64-linux-gnu-objcopy'
+objdump = 'aarch64-linux-gnu-objdump'
+nm = 'aarch64-linux-gnu-nm'
+readelf = 'aarch64-linux-gnu-readelf'
+ld = 'aarch64-linux-gnu-ld'
+pkg-config = 'pkg-config'
+
+[properties]
+needs_exe_wrapper = true
+
+[host_machine]
+system = 'linux'
+cpu_family = 'aarch64'
+cpu = 'aarch64'
+endian = 'little'
+
+[build_machine]
+system = 'linux'
+cpu_family = 'x86_64'
+cpu = 'x86_64'
+endian = 'little'
+CROSS
+
+if ! meson setup "$BUILD" "$SRC" --cross-file="$CROSS_FILE" -Defi=true -Dbootloader=enabled -Dman=disabled -Dhtml=disabled -Dtests=false -Dinstall-tests=false -Dsbat-distro=; then
     cat "$BUILD/meson-logs/meson-log.txt" 2>/dev/null || true
     exit 1
 fi
