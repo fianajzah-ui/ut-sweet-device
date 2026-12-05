@@ -105,8 +105,6 @@ jobs:
           cp "$C" "$GITHUB_WORKSPACE/u-boot-sweet.config"
           DTS="$UBOOT_SRC/dts/upstream/src/arm64/qcom/sm7150-xiaomi-sweet.dts"
           test -f "$DTS"
-          dtc -I dts -O dtb -o /tmp/sweet-check.dtb "$DTS"
-          test "$(dtc -I dtb -O dts /tmp/sweet-check.dtb 2>/dev/null | grep -o 'qcom,sm7150' | head -1)" = "qcom,sm7150"
           dtc -I dtb -O dts "$UBOOT_OUT/dts/upstream/src/arm64/qcom/sm7150-xiaomi-sweet.dtb" 2>/dev/null | grep -q 'xiaomi,sweet'
           dtc -I dtb -O dts "$UBOOT_OUT/dts/upstream/src/arm64/qcom/sm7150-xiaomi-sweet.dtb" 2>/dev/null | grep -q 'qcom,sm7150'
 
