@@ -76,3 +76,12 @@ jobs:
           path: rootfs-output
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload e2fsck diagnostic
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ut-rootfs-e2fsck-diagnostic-${{ github.run_id }}
+          path: rootfs-output/e2fsck.log
+          if-no-files-found: warn
+          retention-days: 30

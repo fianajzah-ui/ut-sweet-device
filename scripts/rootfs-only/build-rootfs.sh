@@ -262,8 +262,15 @@ reserve_bytes=$((512 * 1024 * 1024))
 (( image_bytes > payload_bytes + reserve_bytes ))
 rm -f "$IMAGE"
 truncate -s "${IMAGE_SIZE_MB}M" "$IMAGE"
-"${SUDO[@]}" mke2fs -q -F -t ext4 -b 4096 -L UTROOT -E root_owner=0:0 -d "$ROOTFS" "$IMAGE"
-e2fsck -fn "$IMAGE" > "$OUT_DIR/e2fsck.log"
+mke2fs_rc=0
+"${SUDO[@]}" mke2fs -q -F -t ext4 -b 4096 -L UTROOT -E root_owner=0:0 -d "$ROOTFS" "$IMAGE" || mke2fs_rc=$?
+printf 'MKE2FS_RC=%s\n' "$mke2fs_rc"
+[[ "$mke2fs_rc" -eq 0 ]]
+e2fsck_rc=0
+e2fsck -fn "$IMAGE" > "$OUT_DIR/e2fsck.log" 2>&1 || e2fsck_rc=$?
+cat "$OUT_DIR/e2fsck.log"
+printf 'E2FSCK_RC=%s\n' "$e2fsck_rc"
+[[ "$e2fsck_rc" -eq 0 ]]
 {
     dumpe2fs -h "$IMAGE"
     printf '\n';
