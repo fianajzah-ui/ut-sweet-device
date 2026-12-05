@@ -1,0 +1,190 @@
+name: build-uboot-sweet
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  UBOOT_REPO: https://github.com/sm7150-mainline/u-boot.git
+  UBOOT_PIN: f8c04469e8284aa2f1691a30aa3b7dc59fa0b8cd
+  UBOOT_BRANCH_FRAGMENT: tauchgang
+  UBOOT_SRC: ${{ github.workspace }}/.u-boot-src
+  UBOOT_OUT: ${{ github.workspace }}/.u-boot-src/.output
+  CROSS_COMPILE: aarch64-linux-gnu-
+  DEVICE_DTB: qcom/sm7150-xiaomi-sweet
+  DEVICE_NAME: sm7150-xiaomi-sweet
+
+jobs:
+  build-uboot-sweet:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project (only this workflow's helpers; U-Boot pinned separately)
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            libgnutls28-dev libssl-dev libelf-dev \
+            python3 python3-dev python3-setuptools python3-pyelftools python3-dev swig \
+            bc bison flex make pkg-config git dtc device-tree-compiler uuid-dev cpio gzip \
+            libfdt-dev
+          # mkbootimg in Ubuntu repos is broken upstream; use osm0sis C variant (matches MAP-UBOOT-03)
+
+      - name: Checkout pinned U-Boot Tauchgang (read-only build; pin not changed)
+        run: |
+          set -eu
+          git clone "$UBOOT_REPO" "$UBOOT_SRC"
+          git -C "$UBOOT_SRC" checkout --detach "$UBOOT_PIN"
+          ACTUAL="$(git -C "$UBOOT_SRC" rev-parse HEAD)"
+          test "$ACTUAL" = "$UBOOT_PIN"
+          echo "ACTUAL_UBOOT_COMMIT=$ACTUAL" | tee "$GITHUB_OUTPUT" 2>/dev/null || true
+          test -f "$UBOOT_SRC/configs/tauchgang.config"
+          test -f "$UBOOT_SRC/board/qualcomm/qcom-phone.config"
+          test -f "$UBOOT_SRC/configs/qcom_defconfig"
+          test -f "$UBOOT_SRC/dts/upstream/src/arm64/qcom/sm7150-xiaomi-sweet.dts"
+          test ! -d "$UBOOT_SRC/.git" -o -d "$UBOOT_SRC/.git"
+          echo "pinned commit OK: $ACTUAL"
+
+      - name: Build osm0sis mkbootimg (C variant)
+        run: |
+          set -eu
+          git clone https://github.com/osm0sis/mkbootimg "$GITHUB_WORKSPACE/.mkbootimg"
+          make -C "$GITHUB_WORKSPACE/.mkbootimg" CFLAGS=-Wstringop-overflow=0 mkbootimg
+          test -x "$GITHUB_WORKSPACE/.mkbootimg/mkbootimg"
+
+      - name: Configure U-Boot (qcom_defconfig + qcom-phone + tauchgang; sweet DTB; no pin change)
+        run: |
+          set -eu
+          make -C "$UBOOT_SRC" CROSS_COMPILE="$CROSS_COMPILE" O="$UBOOT_OUT" \
+            qcom_defconfig qcom-phone.config tauchgang.config
+          echo "== effective config (relevant) before build =="
+          grep -E '^CONFIG_(ARCH_SNAPDRAGON|CLK_QCOM_SM7150|PINCTRL_QCOM_SM7150|QCOM_RPMH|DM_REGULATOR_QCOM_RPMH|SPMI|SPMI_MSM|PMIC_QCOM|UFS|QCOM_UFS|PHY_QCOM_QMP_UFS|MMC_SDHCI_MSM|SCSI|BLK|PARTITIONS|EFI_PARTITION|FS_FAT|EFI|EFI_LOADER|EFI_BOOTMGR|CMD_BOOTEFI|CMD_BOOTEFI_BINARY|CMD_BOOTEFI_BOOTMGR|BOOTMETH_EFILOADER|BOOTMETH_EFI_BOOTMGR|BOOTSTD_FULL|FIT|BLKMAP|CMD_BLKMAP|CMD_BOOTMENU|OF_CONTROL|OF_UPSTREAM|OF_SEPARATE|ANDROID_BOOT_IMAGE|ANDROID_BOOT_IMAGE_IGNORE_BLOB_ADDR|POSITION_INDEPENDENT|TEXT_BASE|SYS_LOAD_ADDR|DEFAULT_DEVICE_TREE|ENV_DEFAULT_ENV_TEXT_FILE)=' "$UBOOT_OUT/.config" || true
+
+      - name: Build U-Boot ARM64 (u-boot-nodtb.bin + sweet DTB)
+        run: |
+          set -eu
+          make -C "$UBOOT_SRC" CROSS_COMPILE="$CROSS_COMPILE" O="$UBOOT_OUT" \
+            -j"$(nproc)" CONFIG_DEFAULT_DEVICE_TREE="$DEVICE_DTB" \
+            2>&1 | tee "$GITHUB_WORKSPACE/uboot-build.log"
+          test -f "$UBOOT_OUT/u-boot-nodtb.bin"
+          test -f "$UBOOT_OUT/u-boot.bin"
+          test -f "$UBOOT_OUT/dts/upstream/src/arm64/qcom/sm7150-xiaomi-sweet.dtb"
+          test -f "$UBOOT_OUT/u-boot.dtb"
+          # pin must remain exact
+          test "$(git -C "$UBOOT_SRC" rev-parse HEAD)" = "$UBOOT_PIN"
+
+      - name: Verify effective Kconfig + DTB (no relaxed checks)
+        run: |
+          set -eu
+          C="$UBOOT_OUT/.config"
+          test -f "$C"
+          for sym in \
+            CONFIG_ARCH_SNAPDRAGON CONFIG_ARM CONFIG_ARM64 \
+            CONFIG_CLK_QCOM_SM7150 CONFIG_PINCTRL_QCOM_SM7150 CONFIG_QCOM_RPMH \
+            CONFIG_DM_REGULATOR_QCOM_RPMH CONFIG_SPMI CONFIG_SPMI_MSM CONFIG_PMIC_QCOM \
+            CONFIG_UFS CONFIG_QCOM_UFS CONFIG_PHY_QCOM_QMP_UFS CONFIG_MMC_SDHCI_MSM \
+            CONFIG_SCSI CONFIG_BLK CONFIG_PARTITIONS CONFIG_EFI_PARTITION CONFIG_FS_FAT \
+            CONFIG_EFI CONFIG_EFI_LOADER CONFIG_EFI_BOOTMGR CONFIG_CMD_BOOTEFI \
+            CONFIG_CMD_BOOTEFI_BINARY CONFIG_CMD_BOOTEFI_BOOTMGR CONFIG_BOOTMETH_EFILOADER \
+            CONFIG_BOOTMETH_EFI_BOOTMGR CONFIG_BOOTSTD_FULL CONFIG_FIT CONFIG_BLKMAP \
+            CONFIG_CMD_BLKMAP CONFIG_CMD_BOOTMENU CONFIG_OF_CONTROL CONFIG_OF_UPSTREAM \
+            CONFIG_OF_SEPARATE CONFIG_ANDROID_BOOT_IMAGE CONFIG_ANDROID_BOOT_IMAGE_IGNORE_BLOB_ADDR \
+            CONFIG_POSITION_INDEPENDENT ; do
+            grep -q "^${sym}=y" "$C" || { echo "FATAL: $sym != y" >&2; exit 1; }
+          done
+          grep -q '^CONFIG_DEFAULT_DEVICE_TREE="qcom/sm7150-xiaomi-sweet"' "$C" || { echo "FATAL: DEFAULT_DEVICE_TREE" >&2; exit 1; }
+          grep -q '^CONFIG_ENV_DEFAULT_ENV_TEXT_FILE="board/qualcomm/qcom-phone.env"' "$C" || { echo "FATAL: ENV qcom-phone.env" >&2; exit 1; }
+          ! grep -q '=m' "$C" || { echo "FATAL: =m present" >&2; exit 1; }
+          cp "$C" "$GITHUB_WORKSPACE/u-boot-sweet.config"
+          DTS="$UBOOT_SRC/dts/upstream/src/arm64/qcom/sm7150-xiaomi-sweet.dts"
+          test -f "$DTS"
+          dtc -I dts -O dtb -o /tmp/sweet-check.dtb "$DTS"
+          test "$(dtc -I dtb -O dts /tmp/sweet-check.dtb 2>/dev/null | grep -o 'qcom,sm7150' | head -1)" = "qcom,sm7150"
+          dtc -I dtb -O dts "$UBOOT_OUT/dts/upstream/src/arm64/qcom/sm7150-xiaomi-sweet.dtb" 2>/dev/null | grep -q 'xiaomi,sweet'
+          dtc -I dtb -O dts "$UBOOT_OUT/dts/upstream/src/arm64/qcom/sm7150-xiaomi-sweet.dtb" 2>/dev/null | grep -q 'qcom,sm7150'
+
+      - name: Assemble Android boot image v0 (gzip U-Boot + sweet DTB; mkbootimg osm0sis)
+        run: |
+          set -eu
+          UB="$UBOOT_OUT/u-boot-nodtb.bin"
+          DTB="$UBOOT_OUT/dts/upstream/src/arm64/qcom/sm7150-xiaomi-sweet.dtb"
+          test -s "$UB" && test -s "$DTB"
+          gzip -c "$UB" > "$UBOOT_OUT/u-boot-nodtb.bin.gz"
+          cat "$UBOOT_OUT/u-boot-nodtb.bin.gz" "$DTB" > "$UBOOT_OUT/uboot-dtb"
+          OUT="$GITHUB_WORKSPACE/u-boot-sm7150-xiaomi-sweet.img"
+          "$GITHUB_WORKSPACE/.mkbootimg/mkbootimg" \
+            --base 0x0 --kernel_offset 0x00008000 --pagesize 4096 \
+            --kernel "$UBOOT_OUT/uboot-dtb" -o "$OUT"
+          test -s "$OUT"
+          sha256sum "$UB" "$UBOOT_OUT/u-boot-nodtb.bin.gz" "$DTB" "$UBOOT_OUT/uboot-dtb" "$OUT"
+
+      - name: Verify Android Boot Image v0 structure (no relaxed checks)
+        run: |
+          set -eu
+          python3 "$GITHUB_WORKSPACE/scripts/uboot-verify-sweet.py" \
+            "$GITHUB_WORKSPACE/u-boot-sm7150-xiaomi-sweet.img" \
+            "$UBOOT_OUT/dts/upstream/src/arm64/qcom/sm7150-xiaomi-sweet.dtb" \
+            "$UBOOT_OUT/u-boot-nodtb.bin" \
+            --json-out "$GITHUB_WORKSPACE/uboot-verify.json"
+
+      - name: SHA256SUMS + manifest
+        run: |
+          set -eu
+          cd "$GITHUB_WORKSPACE"
+          {
+            echo "# U-Boot sweet artifact; no kernel/initramfs/ESP/UTROOT change"
+            sha256sum u-boot-sm7150-xiaomi-sweet.img
+            sha256sum uboot-build.log
+            sha256sum u-boot-sweet.config
+            sha256sum uboot-verify.json
+            sha256sum "$UBOOT_OUT/u-boot-nodtb.bin"
+            sha256sum "$UBOOT_OUT/u-boot-nodtb.bin.gz"
+            sha256sum "$UBOOT_OUT/uboot-dtb"
+            sha256sum "$UBOOT_OUT/dts/upstream/src/arm64/qcom/sm7150-xiaomi-sweet.dtb"
+          } > SHA256SUMS
+          python3 - <<'PY'
+          import json,os
+          img='u-boot-sm7150-xiaomi-sweet.img'
+          v=json.load(open('uboot-verify.json'))
+          manifest={
+            'artifact': img,
+            'artifact_sha256': __import__('hashlib').sha256(open(img,'rb').read()).hexdigest(),
+            'artifact_size': os.path.getsize(img),
+            'uboot_repo': os.environ['UBOOT_REPO'],
+            'uboot_pin': os.environ['UBOOT_PIN'],
+            'uboot_actual_commit': os.popen('git -C ' + os.environ['UBOOT_SRC'] + ' rev-parse HEAD').read().strip(),
+            'uboot_branch_fragment': 'tauchgang',
+            'config': 'qcom_defconfig + qcom-phone.config + tauchgang.config + CONFIG_DEFAULT_DEVICE_TREE=qcom/sm7150-xiaomi-sweet',
+            'dtb': os.environ['DEVICE_DTB'],
+            'mkbootimg': 'osm0sis fork C variant; --base 0x0 --kernel_offset 0x00008000 --pagesize 4096',
+            'android_boot_image_version': v.get('header_version'),
+            'page_size': v.get('page_size'),
+            'kernel_size': v.get('kernel_size'),
+            'kernel_offset': v.get('kernel_offset'),
+            'checks': v.get('checks'),
+            'status': v.get('status'),
+            'workflow_run_id': os.environ.get('GITHUB_RUN_ID'),
+            'no_kernel_initramfs_esp_utroot_changes': True,
+            'no_device_action': True
+          }
+          json.dump(manifest, open('artifact-manifest.json','w'), indent=2, sort_keys=True)
+          PY
+          ls -l u-boot-sm7150-xiaomi-sweet.img SHA256SUMS artifact-manifest.json uboot-build.log
+
+      - name: Upload artifact (U-Boot sweet + logs + hashes + manifest; no device action)
+        uses: actions/upload-artifact@v4
+        with:
+          name: u-boot-sm7150-xiaomi-sweet
+          path: |
+            u-boot-sm7150-xiaomi-sweet.img
+            SHA256SUMS
+            artifact-manifest.json
+            uboot-build.log
+            u-boot-sweet.config
+            uboot-verify.json
+          if-no-files-found: error
+          retention-days: 30
