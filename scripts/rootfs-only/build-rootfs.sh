@@ -271,6 +271,7 @@ e2fsck -fn "$IMAGE" > "$OUT_DIR/e2fsck.log" 2>&1 || e2fsck_rc=$?
 cat "$OUT_DIR/e2fsck.log"
 printf 'E2FSCK_RC=%s\n' "$e2fsck_rc"
 [[ "$e2fsck_rc" -eq 0 ]]
+set -x
 {
     dumpe2fs -h "$IMAGE"
     printf '\n';
