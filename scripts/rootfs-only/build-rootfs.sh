@@ -101,7 +101,22 @@ command -v dpkg-query
 # Pinned Ubuntu noble + UBports 24.04-2.x sources and UBports keyring. Do not weaken apt signature checks.
 command -v sha256sum
 KEYRING_DIR="$(mktemp -d /tmp/ubports-keyring.XXXXXX)"
-trap 'rm -rf -- "$KEYRING_DIR" "$SCRATCH"' EXIT
+cleanup() {
+    local original_status=$? cleanup_status=0
+    trap - EXIT
+
+    if [[ -n "${KEYRING_DIR:-}" && -d "$KEYRING_DIR" && ! -L "$KEYRING_DIR" && "$KEYRING_DIR" == /tmp/ubports-keyring.?????? ]]; then
+        "${SUDO[@]}" rm -rf -- "$KEYRING_DIR" || { printf 'KEYRING_DIR cleanup failed: %s\n' "$KEYRING_DIR" >&2; cleanup_status=1; }
+    fi
+
+    if [[ -n "${SCRATCH:-}" && -d "$SCRATCH" && ! -L "$SCRATCH" && "$SCRATCH" == "$RUNNER_TEMP"/ut-rootfs-only.?????? ]]; then
+        "${SUDO[@]}" rm -rf -- "$SCRATCH" || { printf 'SCRATCH cleanup failed: %s\n' "$SCRATCH" >&2; cleanup_status=1; }
+    fi
+
+    if [[ "$original_status" -ne 0 ]]; then exit "$original_status"; fi
+    exit "$cleanup_status"
+}
+trap cleanup EXIT
 chmod 0755 "$KEYRING_DIR"
 KEYRING="$KEYRING_DIR/ubports.gpg"
 KEYRING_IN_CHROOT=/etc/apt/trusted.gpg.d/ubports.gpg
