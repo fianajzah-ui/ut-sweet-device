@@ -207,7 +207,7 @@ mmdebstrap \
 
 # Preserve numeric ownership in scratch only; explicitly do not unpack device nodes.
 "${SUDO[@]}" tar -xpf "$TARBALL" -C "$ROOTFS" --exclude='dev/*'
-install -D -m 0644 "$UBPORTS_SOURCES" "$ROOTFS/etc/apt/sources.list.d/ubports.list"
+"${SUDO[@]}" install -D -m 0644 "$UBPORTS_SOURCES" "$ROOTFS/etc/apt/sources.list.d/ubports.list"
 
 # Reuse pinned sweet firmware helper without changing it; firmware staging is entirely scratch.
 FW_WORK="$SCRATCH/firmware-work"
