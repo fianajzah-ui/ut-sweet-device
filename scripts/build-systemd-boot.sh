@@ -64,7 +64,7 @@ if ! meson setup "$BUILD" "$SRC" --cross-file="$CROSS_FILE" -Defi=true -Dbootloa
     cat "$BUILD/meson-logs/meson-log.txt" 2>/dev/null || true
     exit 1
 fi
-CC="$CC_BIN" ninja -C "$BUILD" systemd-bootaa64.efi
+CC="$CC_BIN" ninja -C "$BUILD" src/boot/efi/systemd-bootaa64.efi
 
 # Locate produced exe; do NOT fabricate.
 produced=$(find "$BUILD" -name 'systemd-bootaa64.efi' -type f | head -1)
