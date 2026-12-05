@@ -278,7 +278,7 @@ set -x
     blkid "$IMAGE"
 } > "$OUT_DIR/ext4-metadata.txt" 2>&1
 grep -q 'Filesystem volume name:   UTROOT' "$OUT_DIR/ext4-metadata.txt"
-grep -q 'Filesystem features:.*extents' "$OUT_DIR/ext4-metadata.txt"
+grep -q 'Filesystem features:.*extent' "$OUT_DIR/ext4-metadata.txt"
 sha256sum "$IMAGE" > "$OUT_DIR/UTROOT.ext4.sha256"
 # e2fsck output retained.
 
