@@ -256,7 +256,7 @@ cp "$ART/manifest.json" "$OUT_DIR/kernel-artifact-manifest.json"
 cp "$ART/config-used.config" "$OUT_DIR/kernel-config-used.config"
 
 # Size preflight + regular scratch ext4 image only. No block device. `mke2fs -d`; no `e2fsck -fy`.
-payload_bytes="$(du -sb "$ROOTFS" | awk '{print $1}')"
+payload_bytes="$("${SUDO[@]}" du -sb "$ROOTFS" | awk '{print $1}')"
 image_bytes=$((IMAGE_SIZE_MB * 1024 * 1024))
 reserve_bytes=$((512 * 1024 * 1024))
 (( image_bytes > payload_bytes + reserve_bytes ))
