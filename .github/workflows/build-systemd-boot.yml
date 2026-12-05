@@ -62,7 +62,7 @@ jobs:
           ARTIFACT_DIR: ${{ runner.temp }}/systemd-artifacts
         run: |
           set -euo pipefail
-          ./scripts/build-systemd-boot.sh
+          bash scripts/build-systemd-boot.sh
 
           test -s "$ARTIFACT_DIR/systemd-bootaa64.efi"
           file "$ARTIFACT_DIR/systemd-bootaa64.efi"
