@@ -53,7 +53,7 @@ jobs:
         run: |
           set -eu
           git clone https://github.com/osm0sis/mkbootimg "$GITHUB_WORKSPACE/.mkbootimg"
-          make -C "$GITHUB_WORKSPACE/.mkbootimg" CFLAGS=-Wstringop-overflow=0 mkbootimg
+          make -C "$GITHUB_WORKSPACE/.mkbootimg" CC=gcc CROSS_COMPILE= CFLAGS=-Wstringop-overflow=0 mkbootimg
           test -x "$GITHUB_WORKSPACE/.mkbootimg/mkbootimg"
 
       - name: Configure U-Boot (qcom_defconfig + qcom-phone + tauchgang; sweet DTB; no pin change)
