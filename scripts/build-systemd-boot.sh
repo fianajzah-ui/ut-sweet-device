@@ -31,7 +31,10 @@ if command -v aarch64-linux-gnu-gcc >/dev/null; then CC_BIN=aarch64-linux-gnu-gc
 BUILD="$SRC/build-efi"
 rm -rf "$BUILD"
 # v255 has no gnu-efi option; built-in EFI support only. Can't claim full build here.
-meson setup "$BUILD" "$SRC" -Defi=true -Dbootloader=enabled -Dman=disabled -Dhtml=disabled -Dtests=false -Dinstall-tests=false -Dsbat-distro=
+if ! meson setup "$BUILD" "$SRC" -Defi=true -Dbootloader=enabled -Dman=disabled -Dhtml=disabled -Dtests=false -Dinstall-tests=false -Dsbat-distro=; then
+    cat "$BUILD/meson-logs/meson-log.txt" 2>/dev/null || true
+    exit 1
+fi
 CC="$CC_BIN" ninja -C "$BUILD" systemd-bootaa64.efi
 
 # Locate produced exe; do NOT fabricate.
