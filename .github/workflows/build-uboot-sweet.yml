@@ -96,7 +96,10 @@ jobs:
             CONFIG_POSITION_INDEPENDENT ; do
             grep -q "^${sym}=y" "$C" || { echo "FATAL: $sym != y" >&2; exit 1; }
           done
-          grep -q '^CONFIG_DEFAULT_DEVICE_TREE="qcom/sm7150-xiaomi-sweet"' "$C" || { echo "FATAL: DEFAULT_DEVICE_TREE" >&2; exit 1; }
+          # effective DTB verified from built output, not .config string (make-var override not rewritten to .config)
+          test -f "$UBOOT_OUT/dts/upstream/src/arm64/qcom/sm7150-xiaomi-sweet.dtb" || { echo "FATAL: sweet dtb not built" >&2; exit 1; }
+          test -f "$UBOOT_OUT/u-boot.dtb" || { echo "FATAL: u-boot.dtb not built" >&2; exit 1; }
+          dtc -I dtb -O dts "$UBOOT_OUT/u-boot.dtb" 2>/dev/null | grep -q 'xiaomi,sweet' || { echo "FATAL: u-boot.dtb not sweet" >&2; exit 1; }
           grep -q '^CONFIG_ENV_DEFAULT_ENV_TEXT_FILE="board/qualcomm/qcom-phone.env"' "$C" || { echo "FATAL: ENV qcom-phone.env" >&2; exit 1; }
           ! grep -q '=m' "$C" || { echo "FATAL: =m present" >&2; exit 1; }
           cp "$C" "$GITHUB_WORKSPACE/u-boot-sweet.config"
