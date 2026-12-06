@@ -126,3 +126,16 @@ Proyek ini menggunakan **native Ubuntu Touch mainline kernel v7.2** tanpa **Hali
 - Docs: [`docs/architecture/`](docs/architecture/), [`docs/bootchain/`](docs/bootchain/), [`docs/dynamic-partitions/`](docs/dynamic-partitions/), [`docs/lp-parser/`](docs/lp-parser/), [`docs/initramfs/`](docs/initramfs/), **[`docs/audit/`](docs/audit/)** (MAP-01…MAP-10 reports).
 - Stock sweet: `qcom,sdmmagpie`; LP **sweet super verified** `system/vendor/product/odm/system_ext/mi_ext` + `qti_dynamic_partitions`; no A/B; no `userdata`-root; no microSD. `boot-current` AVB `boot` mismatch **BLOCKED**; stock zip `boot.img` `boot`-digest verified; no AVB change. No Halium. No firmware images committed.
 
+## Backup & recovery (MAP-UBOOT-11…15; see docs)
+
+**Pertahankan arsitektur**: U-Boot Tauchgang `sm7150-mainline/u-boot@f8c04469…` → **ESP FAT32** (`EFI/boot/BOOTAA64.EFI`,systemd-boot v255) → kernel **v7.2 EFI** → **native initramfs** → **UTROOT** ext4 `LABEL=UTROOT`; `root=LABEL=UTROOT rootfstype=ext4 rootwait`. Tidak mengubah pin/desain boot. (Catatan historis di atas yang menyebut `Android boot.img→kernel`/`u-boot.bin` tanpa ESP **tidak dihapus**, tetapi jalur recovery MAP-UBOOT mengacu laporan MAP-UBOOT terbaru + `docs/RECOVERY.md`.)
+
+- **Recovery**: OrangeFox `fox_sweet` sudah **terpasang & digunakan normal** + **Linux `fastboot` + sweet MIUI14 `V14.0.2.0.TKFIDXM`** fallback; **tidak** klaim restore/backup teruji; `docs/RECOVERY.md`,`docs/BACKUP-STRATEGY.md`.
+- **Backup prioritas**: **GPT seluruh LUN** + `boot`,`recovery`,`dtbo`,`vbmeta*`,`abl/xbl*`,firmware kritis + `super`,`metadata`,`modem`,`userdata`,...; **bukan** penuh-`userdata`. `super`+firmware besar: computer + ROM stock cocok.
+- **Media**: microSD 16GB bisa dibaca Android+OrangeFox → **kandidat**, verifikasi ruang kosong/filesystem/`sha256`/large-file; + computer + ROM.
+- **Checksum**: `SHA256`,`CRC32`-GPT,manifest,readback `cmp`,`e2fsck -n`,`blkid`; `crclist`,`sparsecrclist`,`gpt_*`. **PASS/FAIL/UNPROVEN**; no `flash_all_lock.sh`; `docs/00`.
+- **No full `userdata` backup mandatory.** `userdata`→ext4 `UTROOT` **desain**; **tidak** menghapus/memformat sekarang; **no Native LP**; `super` not UTROOT.
+- **ROM stock ≠ snapshot aktual.**
+- Docs `docs/00-KEBIJAKAN-TIDAK-FLASH.md`,`docs/RECOVERY.md`,`docs/BACKUP-STRATEGY.md`,`docs/DEVICE-STORAGE.md`,`docs/ROOTFS-UTROOT.md`.
+
+(Perubahan ini **dokumentasi saja**: tidak membuat backup, tidak menulis partisi, tidak format/flash/reboot, tidak mengubah source/build/pin, tidak commit/push.)
