@@ -34,7 +34,7 @@ title Ubuntu Touch
 linux /vmlinuz.efi
 initrd /initramfs.cpio.gz
 devicetree /dtbs/qcom/sm7150-xiaomi-sweet.dtb
-options root=LABEL=pmOS_root rootfstype=ext4 rootwait
+options root=LABEL=UTROOT rootfstype=ext4 rootwait
 CONF
 cp "$VMLINUZ" "$STAGE/vmlinuz.efi"
 cp "$INITRD" "$STAGE/initramfs.cpio.gz"

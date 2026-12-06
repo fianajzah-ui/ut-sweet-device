@@ -1,0 +1,91 @@
+name: MAP-37B isolated cleanup probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe actual cleanup without building rootfs
+        shell: bash
+        run: |
+          set -uo pipefail
+          command -v sudo
+          sudo -n true
+          printf 'SUDO_AVAILABLE=PASS\n'
+          source <(sed -n '/^cleanup()/,/^}/p' "$GITHUB_WORKSPACE/scripts/rootfs-only/build-rootfs.sh")
+          SUDO=(sudo)
+          RUNNER_TEMP="$RUNNER_TEMP"
+          PROBE_ROOT="$(mktemp -d "$RUNNER_TEMP/map37b.XXXXXX")"
+          OUTSIDE="$PROBE_ROOT/outside"
+          mkdir -p "$OUTSIDE"
+          printf x > "$OUTSIDE/sentinel"
+          REAL_RM="$(command -v rm)"
+
+          make_pair() {
+            KEYRING_DIR="$(mktemp -d /tmp/ubports-keyring.XXXXXX)"
+            SCRATCH="$(mktemp -d "$RUNNER_TEMP/ut-rootfs-only.XXXXXX")"
+            mkdir -p "$KEYRING_DIR/subdir" "$SCRATCH/rootfs/subdir"
+            sudo -n touch "$KEYRING_DIR/root-owned" "$SCRATCH/rootfs/subdir/root-owned"
+            sudo -n chown root:root "$KEYRING_DIR/root-owned" "$SCRATCH/rootfs/subdir/root-owned"
+            sudo -n chmod 0700 "$KEYRING_DIR/subdir" "$SCRATCH/rootfs/subdir"
+          }
+
+          # Original status 0; both root-owned directories must disappear.
+          make_pair
+          keyring="$KEYRING_DIR"; scratch="$SCRATCH"
+          ( cleanup ); rc=$?
+          printf 'ORIGINAL_0_RC=%s KEYRING_REMOVED=%s SCRATCH_REMOVED=%s\n' "$rc" \
+            "$([[ ! -e "$keyring" ]] && printf PASS || printf FAIL)" \
+            "$([[ ! -e "$scratch" ]] && printf PASS || printf FAIL)"
+
+          # Original status 23 must not be masked.
+          make_pair
+          keyring="$KEYRING_DIR"; scratch="$SCRATCH"
+          ( (exit 23); cleanup ); rc=$?
+          printf 'ORIGINAL_23_RC=%s KEYRING_REMOVED=%s SCRATCH_REMOVED=%s\n' "$rc" \
+            "$([[ ! -e "$keyring" ]] && printf PASS || printf FAIL)" \
+            "$([[ ! -e "$scratch" ]] && printf PASS || printf FAIL)"
+
+          # Independent cleanup with injected sudo/rm failure for one directory.
+          cat > "$PROBE_ROOT/sudo-stub" <<'STUB'
+#!/bin/sh
+mode=${MAP37B_MODE:-none}
+case "$mode:$4" in
+  fail-keyring:*/ubports-keyring.*|fail-scratch:*/ut-rootfs-only.*) exit 99 ;;
+esac
+[ "$1" = rm ] && shift
+exec sudo -n "$REAL_RM" "$@"
+STUB
+          chmod 0755 "$PROBE_ROOT/sudo-stub"
+
+          make_pair
+          keyring="$KEYRING_DIR"; scratch="$SCRATCH"
+          ( SUDO=("$PROBE_ROOT/sudo-stub"); MAP37B_MODE=fail-keyring REAL_RM="$REAL_RM"; export MAP37B_MODE REAL_RM; (cleanup) ); rc=$?
+          printf 'KEYRING_FAILURE_RC=%s SCRATCH_STILL_REMOVED=%s\n' "$rc" \
+            "$([[ ! -e "$scratch" ]] && printf PASS || printf FAIL)"
+          sudo -n rm -rf -- "$keyring" "$scratch"
+
+          make_pair
+          keyring="$KEYRING_DIR"; scratch="$SCRATCH"
+          ( SUDO=("$PROBE_ROOT/sudo-stub"); MAP37B_MODE=fail-scratch REAL_RM="$REAL_RM"; export MAP37B_MODE REAL_RM; (cleanup) ); rc=$?
+          printf 'SCRATCH_FAILURE_RC=%s KEYRING_STILL_REMOVED=%s\n' "$rc" \
+            "$([[ ! -e "$keyring" ]] && printf PASS || printf FAIL)"
+          sudo -n rm -rf -- "$keyring" "$scratch"
+
+          # Non-whitelisted paths must not be touched.
+          KEYRING_DIR="$PROBE_ROOT/ubports-keyring.XXXXXX"; mkdir -p "$KEYRING_DIR"
+          SCRATCH="$PROBE_ROOT/ut-rootfs-only.XXXXXX"; mkdir -p "$SCRATCH"
+          ( cleanup ); rc=$?
+          printf 'OUTSIDE_WHITELIST_RC=%s OUTSIDE_KEYRING=%s OUTSIDE_SCRATCH=%s SENTINEL=%s\n' "$rc" \
+            "$([[ -d "$KEYRING_DIR" ]] && printf SAFE || printf FAIL)" \
+            "$([[ -d "$SCRATCH" ]] && printf SAFE || printf FAIL)" \
+            "$([[ -e "$OUTSIDE/sentinel" ]] && printf SAFE || printf FAIL)"
+
+          sudo -n rm -rf -- "$PROBE_ROOT"

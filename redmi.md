@@ -36,7 +36,7 @@ repository's scripts and workflows:
        linux /vmlinuz.efi
        initrd /initramfs.cpio.gz
        devicetree /dtbs/qcom/sm7150-xiaomi-sweet.dtb
-       options root=LABEL=pmOS_root rootfstype=ext4 rootwait
+       options root=LABEL=UTROOT rootfstype=ext4 rootwait
    — ABL does not require the ESP; the ESP is used by systemd-boot after U-Boot
      (or by a EFI-capable bootmanager). The ESP layout is the new-generation
      reference; ABL only loads `u-boot.bin`.
@@ -44,7 +44,7 @@ repository's scripts and workflows:
 4. systemd-boot (EFI boot manager)
    — Installed in the FAT32 ESP (`esp.img`).
    — Loads the Ubuntu Touch kernel, initramfs, and DTB.
-   — Boot entry options: `root=LABEL=pmOS_root rootfstype=ext4 rootwait`
+   — Boot entry options: `root=LABEL=UTROOT rootfstype=ext4 rootwait`
 
 5. UT kernel v7.2 (vmlinuz.efi)
    — Built from: `sm7150-mainline/linux` commit `fd78d17954a86ea6ceb0c535e618ea129e09f8dd`
@@ -56,17 +56,17 @@ repository's scripts and workflows:
 
 6. UT initramfs
    — Direct-ext4 implementation for UT 24.04.5 sweet / kernel 7.1.0-sm7150+.
-   — Root discovery: `blkid -s LABEL -o value pmOS_root` (not uuid, not loop, not microSD).
+   — Root discovery: `blkid -s LABEL -o value UTROOT` (not uuid, not loop, not microSD).
    — Root mounted at `/sysroot` before `switch_root /sysroot /sbin/init`.
    — No `ubuntu.img`, no loop mount, no `mmcblk` fallbacks.
-   — `LABEL_WANTED=pmOS_root` in `/scripts/initramfs/init`.
+   — `LABEL_WANTED=UTROOT` in `/scripts/initramfs/init`.
 
 7. Ubuntu Touch rootfs (rootfs-xiaomi-sweet.img)
-   — ext4 filesystem, label `pmOS_root`.
-   — Created by: `mke2fs -q -F -t ext4 -L pmOS_root` (from `scripts/build-rootfs.sh`).
+   — ext4 filesystem, label `UTROOT`.
+   — Created by: `mke2fs -q -F -t ext4 -L UTROOT` (from `scripts/build-rootfs.sh`).
    — Stored in `out/rootfs-xiaomi-sweet.img`.
    — Located on internal userdata storage, not on microSD, not as loop device.
-   — Discovered via `blkid -s LABEL -o value pmOS_root`, not via `/dev/mmcblk0p2`.
+   — Discovered via `blkid -s LABEL -o value UTROOT`, not via `/dev/mmcblk0p2`.
 
 ---
 
@@ -75,10 +75,10 @@ repository's scripts and workflows:
 | Component | Old (removed) | New (active) |
 |---|---|---|
 | U-Boot payload | `boot.img` containing Linux kernel + initramfs + DTB | `u-boot.bin` containing U-Boot only |
-| Root filesystem label | `UTROOT` | `pmOS_root` |
-| Root discovery | `root=LABEL=UTROOT`, `/dev/mmcblk0p2` fallbacks, `loop.max_part=0`, `ubuntu.img` loop mount | `root=LABEL=pmOS_root rootfstype=ext4 rootwait`, `blkid -s LABEL -o value pmOS_root` |
-| Rootfs image | `ubuntu.img` (ext4, loop-mounted) | `rootfs-xiaomi-sweet.img` (ext4, label pmOS_root, native) |
-| Filesystem format | `mke2fs -L UTROOT` / loop mount | `mke2fs -L pmOS_root` / native partition |
+| Root filesystem label | `UTROOT` | `UTROOT` |
+| Root discovery | `root=LABEL=UTROOT`, `/dev/mmcblk0p2` fallbacks, `loop.max_part=0`, `ubuntu.img` loop mount | `root=LABEL=UTROOT rootfstype=ext4 rootwait`, `blkid -s LABEL -o value UTROOT` |
+| Rootfs image | `ubuntu.img` (ext4, loop-mounted) | `rootfs-xiaomi-sweet.img` (ext4, label UTROOT, native) |
+| Filesystem format | `mke2fs -L UTROOT` / loop mount | `mke2fs -L UTROOT` / native partition |
 | EFI partition | Not / differently specified | `esp.img`, FAT32, systemd-boot, vmlinuz.efi, initramfs.cpio.gz, DTB |
 | Boot pipeline | `ABL → boot.img (Linux direct) → initramfs → rootfs` | `ABL → u-boot.bin (U-Boot Tauchgang) → esp.img (systemd-boot) → kernel → rootfs` |
 | `ROOTFS_MODE` | `microsd` / `image` selectable | Removed entirely; single path: ext4 on internal userdata |
@@ -107,7 +107,7 @@ locked for reproducibility and verifiability.
 bootloader and boot architecture. The final operating system belongs to Ubuntu Touch.**
 
 - **pmOS rootfs**: Never used as project output. The Ubuntu Touch rootfs uses
-  label `pmOS_root` only for compatibility with the pmOS label mechanism; the
+  label `UTROOT` only for compatibility with the pmOS label mechanism; the
   actual filesystem is Ubuntu Touch, not postmarketOS.
 - **pmOS userspace**: Never installed or shipped as project output.
 - **pmOS deviceinfo**: Reference only; this repository's `configs/deviceinfo/sweet.yaml`
@@ -126,7 +126,7 @@ The following are explicitly **not** active paths in this repository:
 
 - `ROOTFS_MODE=microsd` — removed from `scripts/build-all.sh`, `.github/workflows/build-mainline.yml`, `scripts/verify-artifacts.sh`
 - `ubuntu.img` loop mount — removed from all scripts and workflows
-- `LABEL=UTROOT` — replaced by `LABEL=pmOS_root` in cmdline, build-rootfs.sh, initramfs init
+- `LABEL=UTROOT` — replaced by `LABEL=UTROOT` in cmdline, build-rootfs.sh, initramfs init
 - `scripts/make_bootimg.py` (Android boot image generator with `ANDROID!` magic) — removed entirely; replaced by U-Boot Tauchgang payload (`u-boot.bin`) + ESP/systemd-boot flow
 - `direct-Android boot.img` as final boot artifact — replaced by `u-boot.bin` + `esp.img` + kernel EFI payload (`vmlinuz.efi`)
 - `microSD` as root filesystem — design decision No. 1, removed
@@ -149,12 +149,12 @@ All obsolete documentation files have been deleted (18 total, see
 | `docs/00-KEBIJAKAN-TIDAK-FLASH.md` | Safety policy, flashing prohibitions |
 | `configs/pins.env` | All pinned commits, hashes, compiler versions |
 | `scripts/build-all.sh` | Full build orchestration (new-generation artifacts) |
-| `scripts/build-rootfs.sh` | Rootfs creation with `pmOS_root` label |
-| `scripts/initramfs/init` | Initramfs with `LABEL_WANTED=pmOS_root` |
-| `scripts/verify-artifacts.sh` | Artifact verification, pmOS_root label check |
+| `scripts/build-rootfs.sh` | Rootfs creation with `UTROOT` label |
+| `scripts/initramfs/init` | Initramfs with `LABEL_WANTED=UTROOT` |
+| `scripts/verify-artifacts.sh` | Artifact verification, UTROOT label check |
 | `.github/workflows/build-mainline.yml` | GitHub Actions: U-Boot build + ESP generation + artifact upload |
-| `configs/boot/cmdline.txt` | `console=tty0 rw root=LABEL=pmOS_root rootfstype=ext4 rootwait ...` |
-| `out/rootfs-xiaomi-sweet.img` | Rootfs ext4, label pmOS_root (build output) |
+| `configs/boot/cmdline.txt` | `console=tty0 rw root=LABEL=UTROOT rootfstype=ext4 rootwait ...` |
+| `out/rootfs-xiaomi-sweet.img` | Rootfs ext4, label UTROOT (build output) |
 | `out/u-boot.bin` | U-Boot Tauchgang payload (build output) |
 | `out/esp.img` | EFI System Partition FAT32 with systemd-boot (build output) |
 | `out/vmlinuz.efi` | UT kernel EFI image (build output) |
@@ -172,7 +172,7 @@ before any flashing requires:
 2. `SHA256SUMS` artifact verification passes.
 3. All critical artifacts (`u-boot.bin`, `rootfs-xiaomi-sweet.img`,
    `esp.img`, `vmlinuz.efi`) exist and have correct hashes.
-4. `rootfs` label `pmOS_root` verified via `blkid`.
+4. `rootfs` label `UTROOT` verified via `blkid`.
 5. User explicitly approves: **boleh flash sekarang**.
 
 ---
@@ -189,7 +189,7 @@ sha256sum --check SHA256SUMS
 xxd -l 4 u-boot.bin
 
 # 3. Check rootfs label (needs root/sudo)
-sudo blkid -s LABEL -o value pmOS_root
+sudo blkid -s LABEL -o value UTROOT
 
 # 4. Check esp.img structure (mount or extract)
 mkdir -p /tmp/esp_test
@@ -198,7 +198,7 @@ ls /tmp/esp_test/EFI/systemd/ 2>/dev/null || echo "extract manually"
 
 # 5. Check cmdline
 cat configs/boot/cmdline.txt
-# Expected: console=tty0 rw root=LABEL=pmOS_root rootfstype=ext4 rootwait ...
+# Expected: console=tty0 rw root=LABEL=UTROOT rootfstype=ext4 rootwait ...
 
 # 6. Check kernel config SHA256
 sha256sum configs/kernel/sm7150-ut-v7.2.config

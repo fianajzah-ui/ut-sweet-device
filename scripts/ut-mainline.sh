@@ -3,7 +3,7 @@
 # UT mainline Linux path — Xiaomi Redmi Note 10 Pro "sweet" (SM7150-AC)
 # OS akhir: Ubuntu Touch. Arsitektur TIDAK diubah:
 #   Xiaomi ABL -> U-Boot Tauchgang (u-boot.bin) -> esp.img (FAT32 + systemd-boot)
-#   -> vmlinuz.efi (kernel v7.2) + initramfs -> rootfs Ubuntu Touch (pmOS_root)
+#   -> vmlinuz.efi (kernel v7.2) + initramfs -> rootfs Ubuntu Touch (UTROOT)
 # ----------------------------------------------------------------------------
 # Batasan keras: TIDAK flash, TIDAK tulis partisi, TIDAK uji device,
 # TIDAK Android boot.img langsung dari ABL, TIDAK microSD, TIDAK ubuntu.img,
@@ -41,7 +41,7 @@ cat <<'NOTE'
   (bukan Android boot.img langsung dari ABL; pmOS referensi saja).
 - U-Boot sweet hardware: tidak ada sweet_defconfig; UFS/PHY/PMIC/board sweet belum
   dibuktikan walau .config SM7150+UFS+EFI+BLKMAP+qcom-phone terverifikasi.
-- BLKMAP<->ESP<->kernel<->initramfs<->rootfs runtime; lokasi ESP & rootfs pmOS_root
+- BLKMAP<->ESP<->kernel<->initramfs<->rootfs runtime; lokasi ESP & rootfs UTROOT
   sweet belum dibuktikan; BLKMAP U-Boot != block device Linux; userdata tidak diubah.
 - Full build U-Boot + systemd-boot + ESP + GitHub Actions bersih + inspeksi artifact
   belum dijalankan; tidak ada klaim PASS.

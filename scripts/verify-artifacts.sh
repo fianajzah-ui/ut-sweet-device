@@ -57,11 +57,11 @@ fi
 if [ -z "$label" ]; then
     label=$(debugfs -R "stats" "$ROOTFS_IMG" 2>/dev/null | awk -F': *' '/Filesystem volume name/ {print $2}' || true)
 fi
-if [ "$label" != "pmOS_root" ]; then
-    echo "Rootfs label SALAH/tidak terverifikasi: '${label:-<kosong>}' (harus pmOS_root)" >&2
+if [ "$label" != "UTROOT" ]; then
+    echo "Rootfs label SALAH/tidak terverifikasi: '${label:-<kosong>}' (harus UTROOT)" >&2
     exit 1
 fi
-echo "Rootfs label pmOS_root: VALID"
+echo "Rootfs label UTROOT: VALID"
 
 if debugfs -R "stat /sbin/init" "$ROOTFS_IMG" >/dev/null 2>&1; then
     echo "rootfs /sbin/init: VALID"
@@ -150,7 +150,7 @@ verify_pe_coff_arm64 "$ESP_TMP/EFI_boot_BOOTAA64.EFI" || { echo "BOOTAA64 di ESP
 verify_pe_coff_arm64 "$ESP_TMP/vmlinuz.efi" || { echo "vmlinuz.efi di ESP bukan PE/COFF ARM64" >&2; exit 1; }
 gzip -t "$ESP_TMP/initramfs.cpio.gz" || { echo "initramfs di ESP korup" >&2; exit 1; }
 file "$ESP_TMP/dtbs_qcom_sm7150-xiaomi-sweet.dtb" | grep -qi 'Device Tree Blob' || { echo "DTB di ESP bukan DTB" >&2; exit 1; }
-grep -q 'root=LABEL=pmOS_root' "$ESP_TMP/EFI_systemd_loader_entries_ubuntu.conf" || { echo "ubuntu.conf options salah" >&2; exit 1; }
+grep -q 'root=LABEL=UTROOT' "$ESP_TMP/EFI_systemd_loader_entries_ubuntu.conf" || { echo "ubuntu.conf options salah" >&2; exit 1; }
 grep -q '^linux /vmlinuz.efi' "$ESP_TMP/EFI_systemd_loader_entries_ubuntu.conf" || { echo "ubuntu.conf linux salah" >&2; exit 1; }
 # separate artifact systemd-boot
 verify_pe_coff_arm64 "$ARTIFACT_DIR/systemd-bootaa64.efi" || { echo "artifact systemd-bootaa64.efi bukan PE/COFF ARM64" >&2; exit 1; }
