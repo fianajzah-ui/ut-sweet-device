@@ -23,7 +23,7 @@ Semua pin ada di `configs/pins.env`:
 | `FIRMWARE_SHA512` | `b916f8761cf3e3390bdc4131125a65b808c9e46b6c5937196d8ab7c76ddc8f0923ba4f311cf11ba2ba0b41fd6d877282eeda66f5f787a4f4e0a2247390f6545f` |
 | `UBUNTU_BASE_VERSION` | `24.04.3` |
 | `ROOTFS_CHANNEL` | `24.04-2.x` |
-| `ROOTFS_LABEL` | `pmOS_root` |
+| `ROOTFS_LABEL` | `UTROOT` |
 | `U_BOOT_REPO` | `https://github.com/sm7150-mainline/u-boot.git` |
 | `U_BOOT_PIN` | `f8c04469e8284aa2f1691a30aa3b7dc59fa0b8cd` |
 
@@ -45,9 +45,9 @@ setelah diverifikasi, lalu commit.
    - apt install paket UT mainline + `linux-firmware` + `alsa-ucm-conf` + `upower`,
    - `scripts/fetch-firmware.sh`: unduh & verifikasi firmware sweet + ZAP GPU,
    - salin firmware ke path DTS, modul, DTB,
-   - buat rootfs dengan label `pmOS_root` via `mke2fs -q -F -t ext4 -L pmOS_root`,
+   - buat rootfs dengan label `UTROOT` via `mke2fs -q -F -t ext4 -L UTROOT`,
    - simpan ke `out/rootfs-xiaomi-sweet.img`.
-6. `scripts/build-initramfs.sh` — busybox-static dari rootfs + `/init`, LABEL_WANTED=pmOS_root.
+6. `scripts/build-initramfs.sh` — busybox-static dari rootfs + `/init`, LABEL_WANTED=UTROOT.
 7. Build U-Boot Tauchgang (`.github/workflows/build-mainline.yml` step):
    - clone u-boot dari `https://github.com/sm7150-mainline/u-boot.git` branch `tauchgang` pin `f8c04469e8284aa2f1691a30aa3b7dc59fa0b8cd`,
    - build `qcom_defconfig` + layer `tauchgang.config` + `board/qualcomm/qcom-phone.config` (upstream Qualcomm/Snapdragon 732G / SM7150-AC stack),
@@ -58,10 +58,10 @@ setelah diverifikasi, lalu commit.
    - `Image.gz` (dari kernel build),
    - `initramfs.cpio.gz` (dari initramfs build),
    - `dtbs/qcom/sm7150-xiaomi-sweet.dtb`,
-   - `rootfs-xiaomi-sweet.img` (ext4, label pmOS_root),
+   - `rootfs-xiaomi-sweet.img` (ext4, label UTROOT),
    - `esp.img` (FAT32 EFI System Partition, berisi systemd-boot, vmlinuz.efi, initramfs.cpio.gz, DTB, loader entry),
    - `manifest.json`, `SHA256SUMS`, `kernel-manifest.json`, `vmlinuz.efi`.
-9. `scripts/verify-artifacts.sh` — verifikasi semua artifact wajib ada dan hash cocok, cek label pmOS_root via blkid.
+9. `scripts/verify-artifacts.sh` — verifikasi semua artifact wajib ada dan hash cocok, cek label UTROOT via blkid.
 10. Cek tidak ada perintah flash dan verifikasi artifact via `scripts/verify-artifacts.sh`.
 11. Upload artifact.
 
@@ -72,7 +72,7 @@ setelah diverifikasi, lalu commit.
 - `Image.gz` — kompresi dari Image
 - `initramfs.cpio.gz` — initramfs CPIO archive
 - `dtbs/qcom/sm7150-xiaomi-sweet.dtb` — device tree blob untuk sweet
-- `rootfs-xiaomi-sweet.img` — root filesystem ext4 dengan label `pmOS_root`
+- `rootfs-xiaomi-sweet.img` — root filesystem ext4 dengan label `UTROOT`
 - `esp.img` — EFI System Partition FAT32 berisi systemd-boot, vmlinuz.efi, initramfs.cpio.gz, DTB, loader entry
 - `manifest.json` — manifest lengkap dengan pin semua sumber
 - `SHA256SUMS` — verifikasi hash semua artifact
@@ -110,7 +110,7 @@ sha256sum --check SHA256SUMS
 
 Cek kritikal:
 - `u-boot.bin` ada dan hash cocok (payload U-Boot Tauchgang)
-- `rootfs-xiaomi-sweet.img` ada, terformat ext4, dan label-nya `pmOS_root`
+- `rootfs-xiaomi-sweet.img` ada, terformat ext4, dan label-nya `UTROOT`
 - `esp.img` ada dan berisi file systemd-boot
 - `vmlinuz.efi` ada dan berukuran valid
 - `manifest.json` sama dengan pin di `configs/pins.env`

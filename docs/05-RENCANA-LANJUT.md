@@ -8,17 +8,17 @@ Semua langkah di bawah **tidak memerlukan flash ke perangkat**; Validasi hanya m
 - [ ] `sha256sum --check SHA256SUMS`.
 - [ ] Cek payload U-Boot Tauchgang (`u-boot.bin`) ada dan magic U-Boot valid (0x27051956).
 - [ ] Cek `u-boot.bin` ada dan hash cocok (payload U-Boot Tauchgang, berisi U-Boot).
-- [ ] Cek `rootfs-xiaomi-sweet.img` memiliki label `pmOS_root` dan berkas `/sbin/init`.
+- [ ] Cek `rootfs-xiaomi-sweet.img` memiliki label `UTROOT` dan berkas `/sbin/init`.
 - [ ] Cek `esp.img` ada dan berisi file-file EFI system partition.
 - [ ] `manifest.json` sama dengan pin di `configs/pins.env`.
 - [ ] Catatan obsolete: `rootfs-xiaomi-sweet.img` menggantikan `ubuntu.img`; desain aktif menggunakan partisi ext4 langsung di partisi userdata, bukan `ubuntu.img` dengan loop mount.
 
 ### 2. Simulasi rootfs (tanpa flash ke perangkat)
 
-- [ ] Simulasi mount partisi ext4 label `pmOS_root` dari `rootfs-xiaomi-sweet.img` (bukan loop mount).
-- [ ] Verifikasi initramfs dapat menemukan `LABEL=pmOS_root` melalui `blkid` (stat -L major/minor matching), bukan parsiran nama file.
+- [ ] Simulasi mount partisi ext4 label `UTROOT` dari `rootfs-xiaomi-sweet.img` (bukan loop mount).
+- [ ] Verifikasi initramfs dapat menemukan `LABEL=UTROOT` melalui `blkid` (stat -L major/minor matching), bukan parsiran nama file.
 - [ ] Catatan obsolete: pendekatan lama menggunakan `ubuntu.img` dengan loop mount; desain aktif membaca partisi ext4 label langsung dari device node.
-- [ ] Konfirmasi bahwa cmdline `root=LABEL=pmOS_root rootfstype=ext4 rootwait` bekerja dengan partisi userdata ext4.
+- [ ] Konfirmasi bahwa cmdline `root=LABEL=UTROOT rootfstype=ext4 rootwait` bekerja dengan partisi userdata ext4.
 
 ### 3. Catatan penting (tanpa flash)
 
@@ -55,7 +55,7 @@ Urutan yang disarankan setelah boot dasar:
 ### 6. Kriteria selesai (aktif)
 
 - UT 24.04 mainline boot dari partisi ext4 userdata (bukan `ubuntu.img` di pembawa terpisah).
-- Root filesystem label: `pmOS_root` (terverifikasi via `blkid -s LABEL -o value pmOS_root`).
+- Root filesystem label: `UTROOT` (terverifikasi via `blkid -s LABEL -o value UTROOT`).
 - Android tetap bisa boot dengan boot stock tanpa perubahan partisi lain.
 - Tidak ada modifikasi permanen pada `system/vendor/product/super/dtbo/vbmeta`.
 - Tidak ada loop mount atau `ubuntu.img` terlibat dalam boot proses.
@@ -74,7 +74,7 @@ U-Boot (jika aktif)
   → memindai partisi EFI System Partition (FAT32, esp.img)
   → memuat loader Entry systemd-boot
   → men-launch vmlinuz.efi + initramfs.cpio.gz + dtbs/qcom/sm7150-xiaomi-sweet.dtb
-  → root=LABEL=pmOS_root rootfstype=ext4 rootwait (dari entry loader)
+  → root=LABEL=UTROOT rootfstype=ext4 rootwait (dari entry loader)
 
 Jika U-Boot tidak aktif:
   → ABL langsung memproses u-boot.bin dan berhenti di sini.
@@ -84,14 +84,14 @@ UT kernel v7.2 (dari vmlinuz.efi)
   → EFI stub handoff
   → initrd = initramfs.cpio.gz
   → DTB = dtbs/qcom/sm7150-xiaomi-sweet.dtb
-  → root=LABEL=pmOS_root rootfstype=ext4 rootwait (cmdline dari entry)
+  → root=LABEL=UTROOT rootfstype=ext4 rootwait (cmdline dari entry)
 
 UT initramfs
-  → `blkid -s LABEL -o value pmOS_root` → device node rootfs
+  → `blkid -s LABEL -o value UTROOT` → device node rootfs
   → mount rootfs ke /sysroot
   → switch_root /sysroot /sbin/init
 
-Ubuntu Touch rootfs (ext4, label pmOS_root)
+Ubuntu Touch rootfs (ext4, label UTROOT)
   → tersimpan di partisi internal storage
   → didiscover via label, bukan uuid, bukan loop device, bukan microSD
 ```
