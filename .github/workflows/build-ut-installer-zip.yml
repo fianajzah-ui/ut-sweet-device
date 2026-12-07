@@ -44,7 +44,7 @@ jobs:
           mkdir -p esp-build
           # Salin kernel dan DTB dari artifact
           cp kernel-files/vmlinuz.efi esp-build/
-          cp kernel-files/sm7150-xiaomi-sweet.dtb esp-build/
+          cp kernel-files/dts/qcom/sm7150-xiaomi-sweet.dtb esp-build/
           
           # Cari atau unduh initramfs dan BOOTAA64.EFI
           # (Asumsi: file ini ada di repo atau bisa diunduh dari release/artifact lain)
