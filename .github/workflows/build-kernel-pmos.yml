@@ -1,0 +1,72 @@
+name: Build Kernel SM7150 (pmOS-style, EFI stub)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-kernel-pmos.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install dependencies (LLVM/Clang)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential git \
+            clang lld llvm \
+            bison flex libssl-dev libgnutls28-dev \
+            uuid-dev swig device-tree-compiler \
+            bc python3 wget
+
+      - name: Clone kernel sm7150-mainline (v6.18)
+        run: |
+          git clone --depth 1 --branch v6.18 https://github.com/sm7150-mainline/linux.git kernel
+          cd kernel
+          ls arch/arm64/boot/dts/qcom/ | grep -i sweet || (echo "DTS sweet tidak ditemukan!" && exit 1)
+
+      - name: Download config pmOS SM7150
+        run: |
+          wget -q -O kernel-config-pmos \
+            "https://gitlab.nura.eco/Aelin/pmaports/-/raw/3c15d13757d0f176c3e3ab659a37d7dba2a9ca3e/device/community/linux-postmarketos-qcom-sm7150/config-postmarketos-qcom-sm7150.aarch64" || \
+          (echo "Gagal download config, fallback ke defconfig" && cp kernel/arch/arm64/configs/defconfig kernel-config-pmos)
+          ls -lah kernel-config-pmos
+          head -5 kernel-config-pmos
+
+      - name: Configure kernel
+        run: |
+          cd kernel
+          cp ../kernel-config-pmos arch/arm64/configs/pmos_sm7150_defconfig
+          echo "CONFIG_EFI_STUB=y" >> arch/arm64/configs/pmos_sm7150_defconfig
+          echo "CONFIG_EFI=y" >> arch/arm64/configs/pmos_sm7150_defconfig
+          echo "CONFIG_ZBOOT=y" >> arch/arm64/configs/pmos_sm7150_defconfig
+          echo "CONFIG_SCSI_UFS_QCOM=y" >> arch/arm64/configs/pmos_sm7150_defconfig
+          echo "CONFIG_EXT4_FS=y" >> arch/arm64/configs/pmos_sm7150_defconfig
+          make ARCH=arm64 LLVM=1 pmos_sm7150_defconfig
+
+      - name: Build kernel with LLVM
+        run: |
+          cd kernel
+          make ARCH=arm64 LLVM=1 -j$(nproc) Image vmlinuz.efi dtbs
+
+      - name: Verify outputs
+        run: |
+          cd kernel
+          ls -lah arch/arm64/boot/vmlinuz.efi arch/arm64/boot/Image
+          file arch/arm64/boot/vmlinuz.efi
+          ls -lah arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dtb
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-sm7150-pmos
+          path: |
+            kernel/arch/arm64/boot/vmlinuz.efi
+            kernel/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dtb
+          retention-days: 30
