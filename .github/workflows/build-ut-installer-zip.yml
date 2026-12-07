@@ -1,0 +1,108 @@
+name: Build UT Installer ZIP
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_run_id:
+        description: 'Run ID dari build-kernel-pmos.yml (opsional, kosongkan jika ingin pakai artifact terbaru)'
+        required: false
+
+jobs:
+  build-zip:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mtools dosfstools zip unzip
+
+      - name: Download Kernel Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: kernel-sm7150-pmos
+          path: kernel-files
+          # Jika kamu punya run ID spesifik, bisa gunakan github-token dan run-id
+          # run-id: ${{ github.event.inputs.kernel_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: fianajzah-ui/ut-sweet-device
+
+      - name: Siapkan file ESP
+        run: |
+          mkdir -p esp-build
+          # Salin kernel dan DTB dari artifact
+          cp kernel-files/vmlinuz.efi esp-build/
+          cp kernel-files/sm7150-xiaomi-sweet.dtb esp-build/
+          
+          # Cari atau unduh initramfs dan BOOTAA64.EFI
+          # (Asumsi: file ini ada di repo atau bisa diunduh dari release/artifact lain)
+          find . -name "initramfs.cpio.gz" -exec cp {} esp-build/ \;
+          find . -name "BOOTAA64.EFI" -exec cp {} esp-build/ \;
+          
+          if [ ! -f esp-build/initramfs.cpio.gz ] || [ ! -f esp-build/BOOTAA64.EFI ]; then
+            echo "ERROR: initramfs.cpio.gz atau BOOTAA64.EFI tidak ditemukan!"
+            exit 1
+          fi
+
+      - name: Buat Image ESP (FAT32)
+        run: |
+          cd esp-build
+          dd if=/dev/zero of=esp.img bs=1M count=64
+          mkfs.fat -F 32 esp.img
+          
+          # Buat struktur folder
+          mmd -i esp.img ::/EFI
+          mmd -i esp.img ::/EFI/BOOT
+          mmd -i esp.img ::/dtbs
+          mmd -i esp.img ::/dtbs/qcom
+          mmd -i esp.img ::/loader
+          mmd -i esp.img ::/loader/entries
+          
+          # Salin file
+          mcopy -i esp.img vmlinuz.efi ::/
+          mcopy -i esp.img initramfs.cpio.gz ::/
+          mcopy -i esp.img BOOTAA64.EFI ::/EFI/BOOT/
+          mcopy -i esp.img sm7150-xiaomi-sweet.dtb ::/dtbs/qcom/
+          
+          # Buat konfigurasi systemd-boot
+          echo -e "title Ubuntu Touch (sweet)\nlinux /vmlinuz.efi\ninitrd /initramfs.cpio.gz\noptions root=LABEL=UTROOT rootfstype=ext4 rootwait" > ubuntu.conf
+          mcopy -i esp.img ubuntu.conf ::/loader/entries/
+          echo "timeout 3" > loader.conf
+          mcopy -i esp.img loader.conf ::/loader/
+
+      - name: Siapkan Paket ZIP Installer
+        run: |
+          mkdir -p zip-build/META-INF/com/google/android
+          # Buat updater-script
+          cat > zip-build/META-INF/com/google/android/updater-script << 'EOF'
+          ui_print("Memulai instalasi Ubuntu Touch Native...");
+          ui_print("Menulis U-Boot ke partisi boot...");
+          package_extract_file("u-boot-sweet-v2-fatfix.img", "/dev/block/by-name/boot");
+          ui_print("Menulis ESP (kernel & initramfs) ke partisi cache...");
+          package_extract_file("esp.img", "/dev/block/by-name/cache");
+          ui_print("Instalasi selesai. Silakan reboot ke sistem.");
+          EOF
+          
+          # Unduh update-binary (menggunakan file yang sudah kita miliki, atau via curl jika ada di repo)
+          # Untuk saat ini, kita asumsikan kamu menaruh update-binary di repo: artifacts/uboot/update-binary
+          cp artifacts/uboot/update-binary zip-build/META-INF/com/google/android/update-binary || echo "WARN: update-binary tidak ditemukan di repo!"
+          chmod 755 zip-build/META-INF/com/google/android/update-binary
+          
+          # Salin image U-Boot dan ESP
+          # Sesuaikan path U-Boot (mungkin perlu diunduh dari artifact sebelumnya)
+          cp u-boot-sweet-v2-fatfix.img zip-build/ || echo "WARN: U-Boot img tidak ditemukan di root repo"
+          cp esp-build/esp.img zip-build/
+
+      - name: Buat ZIP Final
+        run: |
+          cd zip-build
+          zip -r ../ut-sweet-installer.zip META-INF *.img
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ut-sweet-installer-zip
+          path: ut-sweet-installer.zip
+          retention-days: 7
