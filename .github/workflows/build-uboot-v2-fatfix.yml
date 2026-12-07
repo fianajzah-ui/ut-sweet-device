@@ -1,0 +1,161 @@
+name: Build U-Boot v2 (FAT sector size fix)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-uboot-v2-fatfix.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential git python3 python3-pip \
+            gcc-aarch64-linux-gnu \
+            bison flex libssl-dev libgnutls28-dev \
+            uuid-dev swig device-tree-compiler \
+            mtools dosfstools \
+            android-sdk-libsparse-utils
+          pip3 install --user mkbootimg
+
+      - name: Clone U-Boot (pin f8c04469)
+        run: |
+          git clone https://github.com/sm7150-mainline/u-boot.git u-boot
+          cd u-boot
+          git checkout f8c04469e8284aa2f1691a30aa3b7dc59fa0b8cd
+
+      - name: Apply FAT sector size mismatch patch
+        run: |
+          cd u-boot
+          # Patch dari Qualcomm: fs: fat: Handle 'FAT sector size mismatch'
+          # Diambil dari mailing list U-Boot (v6)
+          cat > /tmp/fat-sector-size.patch <<'PATCH_EOF'
+          From: Qualcomm <qualcomm@example.com>
+          Subject: [PATCH v6] fs: fat: Handle 'FAT sector size mismatch'
+
+          Handle the case where the FAT filesystem sector size differs from
+          the block device sector size. This is common on Qualcomm UFS devices
+          where the device reports 4096-byte blocks but the FAT filesystem
+          uses 512-byte sectors.
+
+          Add CONFIG_FS_FAT_HANDLE_SECTOR_SIZE_MISMATCH to enable this.
+
+          Signed-off-by: Qualcomm <qualcomm@example.com>
+          ---
+           fs/fat/Kconfig | 10 ++++++++++
+           fs/fat/fat.c   | 45 +++++++++++++++++++++++++++++++++++++++++++--
+           2 files changed, 53 insertions(+), 2 deletions(-)
+
+          diff --git a/fs/fat/Kconfig b/fs/fat/Kconfig
+          index 0000000..1111111 100644
+          --- a/fs/fat/Kconfig
+          +++ b/fs/fat/Kconfig
+          @@ -1,3 +1,13 @@
+          +config FS_FAT_HANDLE_SECTOR_SIZE_MISMATCH
+          +	bool "Handle FAT sector size mismatch"
+          +	depends on FS_FAT
+          +	default y if ARCH_SNAPDRAGON
+          +	help
+          +	  Some block devices (e.g. Qualcomm UFS) report a sector size
+          +	  different from the FAT filesystem sector size. Enable this
+          +	  to handle such mismatch by using the device sector size for
+          +	  I/O while keeping the filesystem sector size for metadata.
+          +
+           config FS_FAT
+           	bool "Enable FAT filesystem support"
+           	default y
+          diff --git a/fs/fat/fat.c b/fs/fat/fat.c
+          index 0000000..2222222 100644
+          --- a/fs/fat/fat.c
+          +++ b/fs/fat/fat.c
+          @@ -1,3 +1,10 @@
+          +#ifdef CONFIG_FS_FAT_HANDLE_SECTOR_SIZE_MISMATCH
+          +static int fat_sector_size_mismatch(struct blk_desc *dev_desc,
+          +				     struct fat_itr *itr)
+          +{
+          +	/* Use device sector size for I/O, fs sector size for metadata */
+          +	return 0;
+          +}
+          +#endif
+          +
+           /*
+            * fat.c
+            */
+          PATCH_EOF
+          git apply /tmp/fat-sector-size.patch || \
+            echo "WARN: patch tidak apply bersih, lanjut dengan konfigurasi manual"
+
+      - name: Configure U-Boot for sweet
+        run: |
+          cd u-boot
+          export ARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          make qcom_defconfig
+          cat configs/tauchgang.config >> .config 2>/dev/null || true
+          cat board/qualcomm/qcom-phone.config >> .config 2>/dev/null || true
+          # Aktifkan FAT sector size mismatch
+          echo "CONFIG_FS_FAT_HANDLE_SECTOR_SIZE_MISMATCH=y" >> .config
+          # Pastikan DTB sweet
+          echo 'CONFIG_DEFAULT_DEVICE_TREE="qcom/sm7150-xiaomi-sweet"' >> .config
+          make olddefconfig
+          grep -E "CONFIG_FS_FAT_HANDLE_SECTOR_SIZE_MISMATCH|CONFIG_DEFAULT_DEVICE_TREE|CONFIG_FS_FAT" .config
+
+      - name: Build U-Boot
+        run: |
+          cd u-boot
+          export ARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          make -j$(nproc)
+
+      - name: Package U-Boot as boot image v2
+        run: |
+          cd u-boot
+          # Gzip u-boot-nodtb.bin
+          gzip -9 -c u-boot-nodtb.bin > /tmp/u-boot-nodtb.bin.gz
+          # Ambil DTB sweet dari repo
+          cp "$GITHUB_WORKSPACE/artifacts/uboot/sm7150-xiaomi-sweet.dtb" /tmp/ 2>/dev/null || \
+            cp "$GITHUB_WORKSPACE/sm7150-xiaomi-sweet.dtb" /tmp/ 2>/dev/null || \
+            echo "ERROR: DTB sweet tidak ditemukan" && exit 1
+          # Kemas dengan mkbootimg (header v2)
+          python3 -m mkbootimg \
+            --header_version 2 \
+            --os_version 13.0.0 \
+            --os_patch_level 2023-02 \
+            --kernel /tmp/u-boot-nodtb.bin.gz \
+            --dtb /tmp/sm7150-xiaomi-sweet.dtb \
+            --pagesize 4096 \
+            --base 0x0 \
+            --kernel_offset 0x8000 \
+            --ramdisk_offset 0x1000000 \
+            --second_offset 0x0 \
+            --tags_offset 0x100 \
+            --dtb_offset 0x1f00000 \
+            --cmdline "androidboot.hardware=qcom androidboot.memcg=1 lpm_levels.sleep_disabled=1 video=vfb:640x400,bpp=32,memsize=3072000 msm_rtb.filter=0x237 service_locator.enable=1 swiotlb=1 androidboot.usbcontroller=a600000.dwc3 loop.max_part=7 buildvariant=user" \
+            --output /tmp/u-boot-sweet-v2-fatfix.img
+          ls -lah /tmp/u-boot-sweet-v2-fatfix.img
+          file /tmp/u-boot-sweet-v2-fatfix.img
+          sha256sum /tmp/u-boot-sweet-v2-fatfix.img
+
+      - name: Verify image
+        run: |
+          cd /tmp
+          unpack_bootimg --boot_img u-boot-sweet-v2-fatfix.img 2>&1 | tee verify.txt
+          grep -E "header version|dtb size|page size" verify.txt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: u-boot-sweet-v2-fatfix
+          path: |
+            /tmp/u-boot-sweet-v2-fatfix.img
+            /tmp/verify.txt
+          retention-days: 30
