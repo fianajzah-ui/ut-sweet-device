@@ -31,29 +31,18 @@ jobs:
           cd /tmp/mkbootimg
           ls -lah
 
-      - name: Package U-Boot as boot image v2
+      - name: Clone U-Boot (pin f8c04469, branch tauchgang)
         run: |
+          git clone --branch tauchgang https://github.com/sm7150-mainline/u-boot.git u-boot
           cd u-boot
-          gzip -9 -c u-boot-nodtb.bin > /tmp/u-boot-nodtb.bin.gz
-          cp "$GITHUB_WORKSPACE/artifacts/uboot/sm7150-xiaomi-sweet.dtb" /tmp/ 2>/dev/null || \
-            cp "$GITHUB_WORKSPACE/sm7150-xiaomi-sweet.dtb" /tmp/ 2>/dev/null || \
-            (echo "ERROR: DTB sweet tidak ditemukan" && exit 1)
-    
-          python3 /tmp/mkbootimg/unpack_bootimg.py --boot_img u-boot-sweet-v2-fatfix.img 2>&1 | tee verify.txt || true
-              --header_version 2 \
-              --os_version 13.0.0 \
-              --os_patch_level 2023-02 \
-              --kernel /tmp/u-boot-nodtb.bin.gz \
-              --dtb /tmp/sm7150-xiaomi-sweet.dtb \
-              --pagesize 4096 \
-              --base 0x0 \
-              --kernel_offset 0x8000 \
-              --ramdisk_offset 0x1000000 \
-              --second_offset 0x0 \
-              --tags_offset 0x100 \
-              --dtb_offset 0x1f00000 \
-              --cmdline "androidboot.hardware=qcom androidboot.memcg=1 lpm_levels.sleep_disabled=1 video=vfb:640x400,bpp=32,memsize=3072000 msm_rtb.filter=0x237 service_locator.enable=1 swiotlb=1 androidboot.usbcontroller=a600000.dwc3 loop.max_part=7 buildvariant=user" \
-              --output /tmp/u-boot-sweet-v2-fatfix.img
+          if ! git cat-file -e f8c04469e8284aa2f1691a30aa3b7dc59fa0b8cd^{commit} 2>/dev/null; then
+            echo "ERROR: Commit f8c04469 tidak ditemukan di branch tauchgang!"
+            git log --oneline -5
+            exit 1
+          fi
+          git checkout f8c04469e8284aa2f1691a30aa3b7dc59fa0b8cd
+          echo "U-Boot berhasil di-clone dan di-checkout."
+
       - name: Configure U-Boot for sweet
         run: |
           cd u-boot
@@ -62,9 +51,7 @@ jobs:
           make qcom_defconfig
           cat configs/tauchgang.config >> .config 2>/dev/null || true
           cat board/qualcomm/qcom-phone.config >> .config 2>/dev/null || true
-          # Aktifkan FAT sector size mismatch (jika patch sudah ada di source)
           echo "CONFIG_FS_FAT_HANDLE_SECTOR_SIZE_MISMATCH=y" >> .config
-          # Pastikan DTB sweet
           echo 'CONFIG_DEFAULT_DEVICE_TREE="qcom/sm7150-xiaomi-sweet"' >> .config
           make olddefconfig
           grep -E "CONFIG_FS_FAT_HANDLE_SECTOR_SIZE_MISMATCH|CONFIG_DEFAULT_DEVICE_TREE|CONFIG_FS_FAT" .config
@@ -79,13 +66,10 @@ jobs:
       - name: Package U-Boot as boot image v2
         run: |
           cd u-boot
-          # Gzip u-boot-nodtb.bin
           gzip -9 -c u-boot-nodtb.bin > /tmp/u-boot-nodtb.bin.gz
-          # Ambil DTB sweet dari repo
           cp "$GITHUB_WORKSPACE/artifacts/uboot/sm7150-xiaomi-sweet.dtb" /tmp/ 2>/dev/null || \
             cp "$GITHUB_WORKSPACE/sm7150-xiaomi-sweet.dtb" /tmp/ 2>/dev/null || \
             (echo "ERROR: DTB sweet tidak ditemukan" && exit 1)
-          # Kemas dengan mkbootimg.py dari osm0sis (Python)
           python3 /tmp/mkbootimg/mkbootimg.py \
             --header_version 2 \
             --os_version 13.0.0 \
@@ -108,8 +92,7 @@ jobs:
       - name: Verify image
         run: |
           cd /tmp
-          # Gunakan unpack_bootimg.py dari osm0sis juga, atau mkbootimg --help
-          python3 /tmp/mkbootimg/unpackbootimg.py -i u-boot-sweet-v2-fatfix.img 2>&1 | tee verify.txt || true
+          python3 /tmp/mkbootimg/unpack_bootimg.py --boot_img u-boot-sweet-v2-fatfix.img 2>&1 | tee verify.txt || true
           grep -iE "header version|dtb size|page size|kernel" verify.txt || true
 
       - name: Upload artifact
