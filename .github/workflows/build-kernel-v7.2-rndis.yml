@@ -153,6 +153,26 @@ jobs:
               "CONFIG_RUSTC_HAS_UNNECESSARY_TRANSMUTES",
               "CONFIG_RUSTC_LLVM_MAJOR_VERSION",
               "CONFIG_RUSTC_LLVM_VERSION",
+              # RNDIS/USB gadget enablement (intentional)
+              "CONFIG_USB_CONFIGFS",
+              "CONFIG_USB_CONFIGFS_RNDIS",
+              "CONFIG_USB_F_RNDIS",
+              "CONFIG_USB_ETH",
+              "CONFIG_USB_ETH_RNDIS",
+              "CONFIG_USB_ETH_EEM",
+              "CONFIG_USB_F_ACM",
+              "CONFIG_USB_F_ECM",
+              "CONFIG_USB_F_EEM",
+              "CONFIG_USB_F_FS",
+              "CONFIG_USB_F_HID",
+              "CONFIG_USB_F_MASS_STORAGE",
+              "CONFIG_USB_F_NCM",
+              "CONFIG_USB_F_OBEX",
+              "CONFIG_USB_F_SERIAL",
+              "CONFIG_USB_F_SUBSET",
+              "CONFIG_USB_LIBCOMPOSITE",
+              "CONFIG_USB_U_ETHER",
+              "CONFIG_USB_U_SERIAL",
           }
           diffs = {}
           for key in sorted(set(validated) | set(after)):
