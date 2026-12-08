@@ -1,0 +1,248 @@
+name: repack-uboot-v2
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/repack-uboot-v2.yml'
+
+permissions:
+  contents: read
+
+env:
+  UBOOT_REPO: https://github.com/sm7150-mainline/u-boot.git
+  UBOOT_PIN: f8c04469e8284aa2f1691a30aa3b7dc59fa0b8cd
+  UBOOT_BRANCH_FRAGMENT: tauchgang
+  DEVICE_DTB: qcom/sm7150-xiaomi-sweet
+  SWEET_DTB: artifacts/uboot/sm7150-xiaomi-sweet.dtb
+  SWEET_DTB_SHA256: 6f7a67ec7542b04b61663c39f318fe4e2c4990703635d16ffe06eef9e11226cb
+  MKBOOTIMG_REPO: https://android.googlesource.com/platform/system/tools/mkbootimg
+  MKBOOTIMG_PIN: d2bb0af5ba6d3198a3e99529c97eda1be0b5a093
+  CROSS_COMPILE: aarch64-linux-gnu-
+  # Parameter header dari boot_sweet.img asli (header v2, pagesize 4096).
+  BOOT_BASE: '0x0'
+  BOOT_KERNEL_OFFSET: '0x8000'
+  BOOT_RAMDISK_OFFSET: '0x1000000'
+  BOOT_SECOND_OFFSET: '0x0'
+  BOOT_TAGS_OFFSET: '0x100'
+  BOOT_DTB_OFFSET: '0x1f00000'
+  BOOT_PAGESIZE: '4096'
+  BOOT_OS_VERSION: '13.0.0'
+  BOOT_OS_PATCH_LEVEL: '2023-02'
+  BOOT_CMDLINE: 'androidboot.hardware=qcom androidboot.memcg=1 lpm_levels.sleep_disabled=1 video=vfb:640x400,bpp=32,memsize=3072000 msm_rtb.filter=0x237 service_locator.enable=1 swiotlb=1 androidboot.usbcontroller=a600000.dwc3 loop.max_part=7 buildvariant=user'
+
+jobs:
+  repack:
+    name: Repack U-Boot sweet as boot image header v2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            libgnutls28-dev libssl-dev libelf-dev \
+            python3 python3-dev python3-setuptools python3-pyelftools swig \
+            bc bison flex make pkg-config git device-tree-compiler uuid-dev \
+            cpio gzip libfdt-dev mtools dosfstools
+
+      - name: Fetch mkbootimg/unpack_bootimg (AOSP, pinned)
+        run: |
+          set -euo pipefail
+          git clone "$MKBOOTIMG_REPO" "$RUNNER_TEMP/mkbootimg"
+          git -C "$RUNNER_TEMP/mkbootimg" checkout --detach "$MKBOOTIMG_PIN"
+          test "$(git -C "$RUNNER_TEMP/mkbootimg" rev-parse HEAD)" = "$MKBOOTIMG_PIN"
+          test -f "$RUNNER_TEMP/mkbootimg/mkbootimg.py"
+          test -f "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py"
+          python3 -c "import sys; sys.path.insert(0, '$RUNNER_TEMP/mkbootimg'); import mkbootimg; print('mkbootimg import OK')"
+
+      - name: Resolve u-boot-nodtb.bin and u-boot.bin
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          if [ -s out/u-boot-nodtb.bin ] && [ -s out/u-boot.bin ]; then
+            echo "Using prebuilt payload from out/"
+            cp out/u-boot-nodtb.bin work/u-boot-nodtb.bin
+            cp out/u-boot.bin work/u-boot.bin
+          else
+            echo "No prebuilt payload in out/; building U-Boot from pin $UBOOT_PIN"
+            git clone "$UBOOT_REPO" work/u-boot-src
+            git -C work/u-boot-src checkout --detach "$UBOOT_PIN"
+            test "$(git -C work/u-boot-src rev-parse HEAD)" = "$UBOOT_PIN"
+            test -f work/u-boot-src/configs/tauchgang.config
+            test -f work/u-boot-src/board/qualcomm/qcom-phone.config
+            make -C work/u-boot-src CROSS_COMPILE="$CROSS_COMPILE" O="$PWD/work/u-boot-out" \
+              qcom_defconfig qcom-phone.config tauchgang.config
+            make -C work/u-boot-src CROSS_COMPILE="$CROSS_COMPILE" O="$PWD/work/u-boot-out" \
+              -j"$(nproc)" CONFIG_DEFAULT_DEVICE_TREE="$DEVICE_DTB"
+            cp work/u-boot-out/u-boot-nodtb.bin work/u-boot-nodtb.bin
+            cp work/u-boot-out/u-boot.bin work/u-boot.bin
+          fi
+          test -s work/u-boot-nodtb.bin
+          test -s work/u-boot.bin
+          sha256sum work/u-boot-nodtb.bin work/u-boot.bin
+
+      - name: Verify sweet DTB (pinned sha256)
+        run: |
+          set -euo pipefail
+          test -s "$SWEET_DTB"
+          ACTUAL="$(sha256sum "$SWEET_DTB" | cut -d' ' -f1)"
+          test "$ACTUAL" = "$SWEET_DTB_SHA256"
+          dtc -I dtb -O dts "$SWEET_DTB" 2>/dev/null | grep -q 'xiaomi,sweet'
+          dtc -I dtb -O dts "$SWEET_DTB" 2>/dev/null | grep -q 'qcom,sm7150'
+          cp "$SWEET_DTB" work/sm7150-xiaomi-sweet.dtb
+          echo "sweet DTB sha256 OK: $ACTUAL"
+
+      - name: Gzip u-boot-nodtb.bin
+        run: |
+          set -euo pipefail
+          gzip -9 -n -c work/u-boot-nodtb.bin > work/u-boot-nodtb.bin.gz
+          test -s work/u-boot-nodtb.bin.gz
+          sha256sum work/u-boot-nodtb.bin work/u-boot-nodtb.bin.gz
+
+      - name: Pack boot image header v2 (mkbootimg)
+        run: |
+          set -euo pipefail
+          MKBOOTIMG_ARGS=(
+            --header_version 2
+            --os_version "$BOOT_OS_VERSION"
+            --os_patch_level "$BOOT_OS_PATCH_LEVEL"
+            --kernel work/u-boot-nodtb.bin.gz
+            --dtb work/sm7150-xiaomi-sweet.dtb
+            --pagesize "$BOOT_PAGESIZE"
+            --base "$BOOT_BASE"
+            --kernel_offset "$BOOT_KERNEL_OFFSET"
+            --ramdisk_offset "$BOOT_RAMDISK_OFFSET"
+            --second_offset "$BOOT_SECOND_OFFSET"
+            --tags_offset "$BOOT_TAGS_OFFSET"
+            --dtb_offset "$BOOT_DTB_OFFSET"
+            --board ''
+            --cmdline "$BOOT_CMDLINE"
+          )
+          printf '%q ' "${MKBOOTIMG_ARGS[@]}" > mkbootimg-args.txt
+          echo >> mkbootimg-args.txt
+          echo "mkbootimg ${MKBOOTIMG_ARGS[*]} -o u-boot-sweet-v2.img"
+          python3 "$RUNNER_TEMP/mkbootimg/mkbootimg.py" "${MKBOOTIMG_ARGS[@]}" -o u-boot-sweet-v2.img
+          test -s u-boot-sweet-v2.img
+
+      - name: Verify image (read-only, no device action)
+        run: |
+          set -euo pipefail
+          {
+            echo "== file =="
+            file u-boot-sweet-v2.img
+            echo
+            echo "== xxd -l 128 =="
+            xxd -l 128 u-boot-sweet-v2.img
+            echo
+            echo "== sha256sum =="
+            sha256sum u-boot-sweet-v2.img
+            echo
+            echo "== mkbootimg args =="
+            cat mkbootimg-args.txt
+            echo
+            echo "== unpack_bootimg =="
+            rm -rf work/unpacked
+            python3 "$RUNNER_TEMP/mkbootimg/unpack_bootimg.py" --boot_img u-boot-sweet-v2.img --out work/unpacked/
+            echo
+            echo "== unpacked =="
+            ls -lah work/unpacked/
+          } | tee verify.txt
+
+          grep -q 'boot image header version: 2' verify.txt
+          grep -q 'page size: 4096' verify.txt
+          grep -q 'kernel load address: 0x00008000' verify.txt
+          grep -q 'kernel tags load address: 0x00000100' verify.txt
+          grep -q 'dtb size: 93591' verify.txt
+          grep -q 'dtb address: 0x0000000001f00000' verify.txt
+
+          DTB_ACTUAL="$(sha256sum work/unpacked/dtb | cut -d' ' -f1)"
+          test "$DTB_ACTUAL" = "$SWEET_DTB_SHA256"
+          gzip -dc work/unpacked/kernel > work/unpacked/kernel.raw
+          cmp work/unpacked/kernel.raw work/u-boot-nodtb.bin
+          echo "DTB sha256 in image: $DTB_ACTUAL"
+          echo "kernel payload gunzip == u-boot-nodtb.bin: OK"
+
+      - name: Write bootimg.json and SHA256SUMS
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, struct
+
+          d = open('u-boot-sweet-v2.img', 'rb').read()
+          u32 = lambda o: struct.unpack_from('<I', d, o)[0]
+          u64 = lambda o: struct.unpack_from('<Q', d, o)[0]
+          dtb = open('work/unpacked/dtb', 'rb').read()
+
+          j = {
+              'artifact': 'u-boot-sweet-v2.img',
+              'sha256': hashlib.sha256(d).hexdigest(),
+              'size': len(d),
+              'magic': d[:8].decode('ascii'),
+              'header_version': u32(40),
+              'page_size': u32(36),
+              'kernel_size': u32(8),
+              'kernel_addr': hex(u32(12)),
+              'ramdisk_size': u32(16),
+              'ramdisk_addr': hex(u32(20)),
+              'second_size': u32(24),
+              'second_addr': hex(u32(28)),
+              'tags_addr': hex(u32(32)),
+              'os_version': hex(u32(44)),
+              'cmdline': d[64:576].split(b'\0')[0].decode('ascii'),
+              'header_size': u32(1644),
+              'dtb_size': u32(1648),
+              'dtb_addr': hex(u64(1652)),
+              'dtb_sha256': hashlib.sha256(dtb).hexdigest(),
+              'dtb_compatible': 'xiaomi,sweet',
+              'mkbootimg_args': open('mkbootimg-args.txt').read().strip(),
+          }
+          json.dump(j, open('bootimg.json', 'w'), indent=2, sort_keys=True)
+          open('bootimg.json', 'a').write('\n')
+          assert j['header_version'] == 2, j['header_version']
+          assert j['page_size'] == 4096, j['page_size']
+          assert j['dtb_size'] == 93591, j['dtb_size']
+          assert j['dtb_sha256'] == '6f7a67ec7542b04b61663c39f318fe4e2c4990703635d16ffe06eef9e11226cb', j['dtb_sha256']
+          print(json.dumps(j, indent=2, sort_keys=True))
+          PY
+          sha256sum u-boot-sweet-v2.img bootimg.json verify.txt mkbootimg-args.txt \
+            work/u-boot-nodtb.bin work/u-boot-nodtb.bin.gz work/u-boot.bin \
+            work/sm7150-xiaomi-sweet.dtb > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Job summary
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+
+          j = json.load(open('bootimg.json'))
+          print('### U-Boot sweet repack - boot image header v2')
+          print()
+          print('| Item | Value |')
+          print('| --- | --- |')
+          for k in ('header_version', 'page_size', 'kernel_size', 'dtb_size',
+                    'dtb_addr', 'dtb_sha256', 'sha256', 'size'):
+              print(f'| {k} | `{j[k]}` |')
+          print()
+          print('Read-only verification; no device action.')
+          PY
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: u-boot-sweet-v2
+          path: |
+            u-boot-sweet-v2.img
+            bootimg.json
+            verify.txt
+            mkbootimg-args.txt
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
