@@ -77,7 +77,7 @@ jobs:
           mcopy -i esp.img sm7150-xiaomi-sweet.dtb ::/dtbs/qcom/
           
           # Buat konfigurasi systemd-boot
-          echo -e "title Ubuntu Touch (sweet)\nlinux /vmlinuz.efi\ninitrd /initramfs.cpio.gz\noptions root=LABEL=UTROOT rootfstype=ext4 rootwait" > ubuntu.conf
+          echo -e "title Ubuntu Touch (sweet)\nlinux /vmlinuz.efi\ninitrd /initramfs.cpio.gz\ndevicetree /dtbs/qcom/sm7150-xiaomi-sweet.dtb\noptions root=LABEL=UTROOT rootfstype=ext4 rootwait" > ubuntu.conf
           mcopy -i esp.img ubuntu.conf ::/loader/entries/
           echo "timeout 3" > loader.conf
           mcopy -i esp.img loader.conf ::/loader/

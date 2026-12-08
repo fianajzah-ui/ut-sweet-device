@@ -124,7 +124,7 @@ ESP_IMG=$(canon "$ESP_IMG"); UTROOT_IMG=$(canon "$UTROOT_IMG")
 [ -f "$ESP_IMG" ] && [ -s "$ESP_IMG" ] || die "esp.img tidak ada/kosong"
 [ -f "$UTROOT_IMG" ] && [ -s "$UTROOT_IMG" ] || die "UTROOT image tidak ada/kosong"
 [ "$(size_bytes "$ESP_IMG")" -eq "$ESP_BYTES" ] || die "esp.img bukan 64MiB"
-for p in ::/EFI/boot/BOOTAA64.EFI ::/EFI/systemd/systemd-bootaa64.efi ::/EFI/systemd/loader/loader.conf ::/EFI/systemd/loader/entries/ubuntu.conf ::/vmlinuz.efi ::/initramfs.cpio.gz ::/dtbs/qcom/sm7150-xiaomi-sweet.dtb; do mdir -i "$ESP_IMG" "$p" >/dev/null || die "esp.img kehilangan $p"; done
+for p in ::/EFI/boot/BOOTAA64.EFI ::/EFI/systemd/systemd-bootaa64.efi ::/loader/loader.conf ::/loader/entries/ubuntu.conf ::/vmlinuz.efi ::/initramfs.cpio.gz ::/dtbs/qcom/sm7150-xiaomi-sweet.dtb; do mdir -i "$ESP_IMG" "$p" >/dev/null || die "esp.img kehilangan $p"; done
 esp_sha=$(sha256 "$ESP_IMG")
 if [ -n "${ESP_IMG_SHA256:-}" ]; then [ "$esp_sha" = "$ESP_IMG_SHA256" ] || die "esp.img sha256 != ESP_IMG_SHA256"; fi
 [ "$(size_bytes "$UTROOT_IMG")" -ge "$UTROOT_SIZE_BYTES" ] || die "UTROOT image terlalu kecil"

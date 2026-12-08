@@ -25,11 +25,11 @@ verify_pe_coff_arm64 "$SBOOT" || { echo "STOP: systemd-boot bukan PE/COFF ARM64;
 
 # --- staging konsisten ---
 rm -rf "$STAGE"
-mkdir -p "$STAGE/EFI/systemd/loader/entries" "$STAGE/EFI/boot" "$STAGE/dtbs/qcom"
+mkdir -p "$STAGE/loader/entries" "$STAGE/EFI/systemd" "$STAGE/EFI/boot" "$STAGE/dtbs/qcom"
 cp "$SBOOT" "$STAGE/EFI/systemd/systemd-bootaa64.efi"
 cp "$SBOOT" "$STAGE/EFI/boot/BOOTAA64.EFI"
-printf 'default ubuntu\ntimeout 3\n' > "$STAGE/EFI/systemd/loader/loader.conf"
-cat > "$STAGE/EFI/systemd/loader/entries/ubuntu.conf" <<CONF
+printf 'default ubuntu\ntimeout 3\n' > "$STAGE/loader/loader.conf"
+cat > "$STAGE/loader/entries/ubuntu.conf" <<CONF
 title Ubuntu Touch
 linux /vmlinuz.efi
 initrd /initramfs.cpio.gz
@@ -44,11 +44,11 @@ cp "$DTB" "$STAGE/dtbs/qcom/sm7150-xiaomi-sweet.dtb"
 rm -f "$ESP_IMG"
 dd if=/dev/zero of="$ESP_IMG" bs=1M count=64
 mformat -i "$ESP_IMG" -F -v ESP ::
-mmd -i "$ESP_IMG" ::/EFI ::/EFI/systemd ::/EFI/systemd/loader ::/EFI/systemd/loader/entries ::/EFI/boot ::/dtbs ::/dtbs/qcom
+mmd -i "$ESP_IMG" ::/EFI ::/EFI/systemd ::/loader ::/loader/entries ::/EFI/boot ::/dtbs ::/dtbs/qcom
 mcopy -i "$ESP_IMG" "$STAGE/EFI/systemd/systemd-bootaa64.efi" ::/EFI/systemd/systemd-bootaa64.efi
 mcopy -i "$ESP_IMG" "$STAGE/EFI/boot/BOOTAA64.EFI" ::/EFI/boot/BOOTAA64.EFI
-mcopy -i "$ESP_IMG" "$STAGE/EFI/systemd/loader/loader.conf" ::/EFI/systemd/loader/loader.conf
-mcopy -i "$ESP_IMG" "$STAGE/EFI/systemd/loader/entries/ubuntu.conf" ::/EFI/systemd/loader/entries/ubuntu.conf
+mcopy -i "$ESP_IMG" "$STAGE/loader/loader.conf" ::/loader/loader.conf
+mcopy -i "$ESP_IMG" "$STAGE/loader/entries/ubuntu.conf" ::/loader/entries/ubuntu.conf
 mcopy -i "$ESP_IMG" "$STAGE/vmlinuz.efi" ::/vmlinuz.efi
 mcopy -i "$ESP_IMG" "$STAGE/initramfs.cpio.gz" ::/initramfs.cpio.gz
 mcopy -i "$ESP_IMG" "$STAGE/dtbs/qcom/sm7150-xiaomi-sweet.dtb" ::/dtbs/qcom/sm7150-xiaomi-sweet.dtb
@@ -59,8 +59,8 @@ READBACK="$WORK_DIR/esp-readback"; rm -rf "$READBACK"; mkdir -p "$READBACK"
 PAIRS=(
   "EFI/systemd/systemd-bootaa64.efi:$STAGE/EFI/systemd/systemd-bootaa64.efi"
   "EFI/boot/BOOTAA64.EFI:$STAGE/EFI/boot/BOOTAA64.EFI"
-  "EFI/systemd/loader/loader.conf:$STAGE/EFI/systemd/loader/loader.conf"
-  "EFI/systemd/loader/entries/ubuntu.conf:$STAGE/EFI/systemd/loader/entries/ubuntu.conf"
+  "loader/loader.conf:$STAGE/loader/loader.conf"
+  "loader/entries/ubuntu.conf:$STAGE/loader/entries/ubuntu.conf"
   "vmlinuz.efi:$STAGE/vmlinuz.efi"
   "initramfs.cpio.gz:$STAGE/initramfs.cpio.gz"
   "dtbs/qcom/sm7150-xiaomi-sweet.dtb:$STAGE/dtbs/qcom/sm7150-xiaomi-sweet.dtb"

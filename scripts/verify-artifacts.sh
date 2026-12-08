@@ -135,8 +135,8 @@ ESP_TMP="$ARTIFACT_DIR/.esp-verify"; rm -rf "$ESP_TMP"; mkdir -p "$ESP_TMP"
 ESP_FILES=(
   EFI/systemd/systemd-bootaa64.efi
   EFI/boot/BOOTAA64.EFI
-  EFI/systemd/loader/loader.conf
-  EFI/systemd/loader/entries/ubuntu.conf
+  loader/loader.conf
+  loader/entries/ubuntu.conf
   vmlinuz.efi
   initramfs.cpio.gz
   dtbs/qcom/sm7150-xiaomi-sweet.dtb
@@ -150,11 +150,11 @@ verify_pe_coff_arm64 "$ESP_TMP/EFI_boot_BOOTAA64.EFI" || { echo "BOOTAA64 di ESP
 verify_pe_coff_arm64 "$ESP_TMP/vmlinuz.efi" || { echo "vmlinuz.efi di ESP bukan PE/COFF ARM64" >&2; exit 1; }
 gzip -t "$ESP_TMP/initramfs.cpio.gz" || { echo "initramfs di ESP korup" >&2; exit 1; }
 file "$ESP_TMP/dtbs_qcom_sm7150-xiaomi-sweet.dtb" | grep -qi 'Device Tree Blob' || { echo "DTB di ESP bukan DTB" >&2; exit 1; }
-grep -q 'root=LABEL=UTROOT' "$ESP_TMP/EFI_systemd_loader_entries_ubuntu.conf" || { echo "ubuntu.conf options salah" >&2; exit 1; }
-grep -q '^linux /vmlinuz.efi' "$ESP_TMP/EFI_systemd_loader_entries_ubuntu.conf" || { echo "ubuntu.conf linux salah" >&2; exit 1; }
+grep -q 'root=LABEL=UTROOT' "$ESP_TMP/loader_entries_ubuntu.conf" || { echo "ubuntu.conf options salah" >&2; exit 1; }
+grep -q '^linux /vmlinuz.efi' "$ESP_TMP/loader_entries_ubuntu.conf" || { echo "ubuntu.conf linux salah" >&2; exit 1; }
 # separate artifact systemd-boot
 verify_pe_coff_arm64 "$ARTIFACT_DIR/systemd-bootaa64.efi" || { echo "artifact systemd-bootaa64.efi bukan PE/COFF ARM64" >&2; exit 1; }
-# NOTE: loader dir for systemd-boot is EFI/systemd/loader (konfirmasi upstream systemd v255).
+# NOTE: loader dir for systemd-boot is loader (konfirmasi upstream systemd v255).
 rm -rf "$ESP_TMP"
 echo "ESP image: VALID (FAT32, semua file masuk, readback, PE/COFF ARM64, loader+entry, DTB, initramfs)"
 
