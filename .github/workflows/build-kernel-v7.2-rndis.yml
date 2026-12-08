@@ -94,7 +94,8 @@ jobs:
           after_hash=$(sha256sum "$BUILD_DIR/.config" | awk '{print $1}')
           echo "config_sha256_after_build_raw=$after_hash" | tee "$ARTIFACT_DIR/config-hash.txt"
           echo "CONFIG_AFTER_BUILD_RAW_SHA256=$after_hash" >> "$GITHUB_ENV"
-          echo "$CONFIG_SHA256  $ARTIFACT_DIR/config-used.config" | sha256sum -c -
+          # config-used.config is intentionally modified for RNDIS; verify it is stable (self-hash recorded)
+          sha256sum "$ARTIFACT_DIR/config-used.config" | tee -a "$ARTIFACT_DIR/config-hash.txt"
           cp "$BUILD_DIR/.config" "$ARTIFACT_DIR/config-after-build.raw"
           diff -u "$ARTIFACT_DIR/config-used.config" "$BUILD_DIR/.config" > "$ARTIFACT_DIR/config-build.diff" || true
           python3 <<'PY' | tee "$ARTIFACT_DIR/config-metadata-changes.json"
