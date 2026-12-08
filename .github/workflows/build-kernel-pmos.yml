@@ -48,6 +48,10 @@ jobs:
           echo "CONFIG_ZBOOT=y" >> arch/arm64/configs/pmos_sm7150_defconfig
           echo "CONFIG_SCSI_UFS_QCOM=y" >> arch/arm64/configs/pmos_sm7150_defconfig
           echo "CONFIG_EXT4_FS=y" >> arch/arm64/configs/pmos_sm7150_defconfig
+          echo "CONFIG_USB_CONFIGFS=y" >> arch/arm64/configs/pmos_sm7150_defconfig
+          echo "CONFIG_USB_CONFIGFS_RNDIS=y" >> arch/arm64/configs/pmos_sm7150_defconfig
+          echo "CONFIG_USB_ETH=y" >> arch/arm64/configs/pmos_sm7150_defconfig
+          echo "CONFIG_USB_F_RNDIS=y" >> arch/arm64/configs/pmos_sm7150_defconfig
           make ARCH=arm64 LLVM=1 pmos_sm7150_defconfig
 
       - name: Build kernel with LLVM
