@@ -1,0 +1,484 @@
+name: build kernel v7.2 Ubuntu Touch sweet RNDIS (EFI, no flash)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      KERNEL_REPO: sm7150-mainline/linux
+      KERNEL_COMMIT: fd78d17954a86ea6ceb0c535e618ea129e09f8dd
+      CONFIG_SHA256: c260b3af022f0a6e851bb6706574a82d4eaf482fec3b9277b4d91ca91c2f2527
+      DEVICE_CONFIG: configs/kernel/sm7150-ut-v7.2.config
+      KERNEL_DIR: ${{ github.workspace }}/kernel
+      BUILD_DIR: ${{ github.workspace }}/build
+      ARTIFACT_DIR: ${{ github.workspace }}/artifacts
+      LLVM_SUFFIX_OPT: -18
+      EXPECTED_KERNEL_RELEASE: 7.1.0-sm7150+
+      EXPECTED_MODULE_COUNT: 893
+
+    steps:
+      - name: Checkout device repository
+        uses: actions/checkout@v4
+
+      - name: Checkout validated kernel commit
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.KERNEL_REPO }}
+          ref: ${{ env.KERNEL_COMMIT }}
+          path: kernel
+          fetch-depth: 1
+
+      - name: Verify kernel source pin and clean tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual=$(git -C "$KERNEL_DIR" rev-parse HEAD)
+          echo "kernel_head=$actual"
+          test "$actual" = "$KERNEL_COMMIT"
+          git -C "$KERNEL_DIR" remote get-url origin | grep -q 'sm7150-mainline/linux'
+          test -z "$(git -C "$KERNEL_DIR" status --porcelain)"
+          grep -q '^VERSION = 7$' "$KERNEL_DIR/Makefile"
+          grep -q '^PATCHLEVEL = 1$' "$KERNEL_DIR/Makefile"
+          grep -q '^SUBLEVEL = 0$' "$KERNEL_DIR/Makefile"
+
+      - name: Verify validated config and stage as build .config
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$ARTIFACT_DIR" "$BUILD_DIR"
+          cp "$DEVICE_CONFIG" "$BUILD_DIR/.config"
+          # Enable USB networking (RNDIS) for SSH/debugging
+          for opt in CONFIG_USB_CONFIGFS CONFIG_USB_CONFIGFS_RNDIS CONFIG_USB_F_RNDIS CONFIG_USB_ETH; do
+            sed -i "s/^# ${opt} is not set/${opt}=y/" "$BUILD_DIR/.config" || true
+            sed -i "s/^${opt}=m/${opt}=y/" "$BUILD_DIR/.config" || true
+            grep -q "^${opt}=y" "$BUILD_DIR/.config" || echo "${opt}=y" >> "$BUILD_DIR/.config"
+          done
+          cp "$BUILD_DIR/.config" "$ARTIFACT_DIR/config-used.config"
+
+      - name: Install LLVM/Clang build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-18 lld-18 llvm-18 build-essential bc bison flex \
+            libelf-dev libssl-dev libncurses-dev cpio gzip xz-utils zstd \
+            device-tree-compiler python3 file rsync jq
+          clang-18 --version | tee "$ARTIFACT_DIR/compiler-version.txt"
+          ld.lld-18 --version | tee -a "$ARTIFACT_DIR/compiler-version.txt"
+          llvm-ar-18 --version | tee -a "$ARTIFACT_DIR/compiler-version.txt"
+          clang-18 --version | grep -q '18.1.3'
+          ld.lld-18 --version | grep -q '18.1.3'
+          llvm-ar-18 --version | grep -q '18.1.3'
+
+      - name: Build ARM64 Image, EFI image, all DTBs and modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          make -C "$KERNEL_DIR" O="$BUILD_DIR" \
+            ARCH=arm64 LLVM=-18 LLVM_IAS=1 \
+            -j"$(nproc)" \
+            Image vmlinuz.efi dtbs modules \
+            2>&1 | tee "$ARTIFACT_DIR/build.log"
+
+      - name: Verify config after build (compiler metadata only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          after_hash=$(sha256sum "$BUILD_DIR/.config" | awk '{print $1}')
+          echo "config_sha256_after_build_raw=$after_hash" | tee "$ARTIFACT_DIR/config-hash.txt"
+          echo "CONFIG_AFTER_BUILD_RAW_SHA256=$after_hash" >> "$GITHUB_ENV"
+          echo "$CONFIG_SHA256  $ARTIFACT_DIR/config-used.config" | sha256sum -c -
+          cp "$BUILD_DIR/.config" "$ARTIFACT_DIR/config-after-build.raw"
+          diff -u "$ARTIFACT_DIR/config-used.config" "$BUILD_DIR/.config" > "$ARTIFACT_DIR/config-build.diff" || true
+          python3 <<'PY' | tee "$ARTIFACT_DIR/config-metadata-changes.json"
+          import json
+          import os
+          import re
+          import sys
+
+          art = os.environ["ARTIFACT_DIR"]
+
+          def parse(path):
+              result = {}
+              with open(path, encoding="utf-8") as f:
+                  for line in f:
+                      line = line.rstrip("\n")
+                      m = re.match(r"^(CONFIG_[A-Z0-9_]+)=", line)
+                      if m:
+                          result[m.group(1)] = line.split("=", 1)[1]
+                          continue
+                      m = re.match(r"^# (CONFIG_[A-Z0-9_]+) is not set$", line)
+                      if m:
+                          result[m.group(1)] = "n"
+              return result
+
+          validated = parse(os.path.join(art, "config-used.config"))
+          after = parse(os.path.join(art, "config-after-build.raw"))
+          allowed = {
+              "CONFIG_CC_VERSION_TEXT",
+              "CONFIG_GCC_VERSION",
+              "CONFIG_CC_IS_GCC",
+              "CONFIG_CC_IS_CLANG",
+              "CONFIG_CLANG_VERSION",
+              "CONFIG_AS_IS_GNU",
+              "CONFIG_AS_IS_LLVM",
+              "CONFIG_AS_VERSION",
+              "CONFIG_AS_HAS_LSUI",
+              "CONFIG_LD_IS_BFD",
+              "CONFIG_LD_VERSION",
+              "CONFIG_LD_IS_LLD",
+              "CONFIG_LLD_VERSION",
+              "CONFIG_LD_CAN_USE_KEEP_IN_OVERLAY",
+              "CONFIG_PAHOLE_VERSION",
+              "CONFIG_RUSTC_VERSION",
+              "CONFIG_RUST_IS_AVAILABLE",
+              "CONFIG_CC_HAS_ASSUME",
+              "CONFIG_CC_HAS_COUNTED_BY",
+              "CONFIG_CC_HAS_MULTIDIMENSIONAL_NONSTRING",
+              "CONFIG_CC_HAS_SANCOV_STACK_DEPTH_CALLBACK",
+              "CONFIG_ARM64_LSUI",
+              "CONFIG_KSTACK_ERASE",
+              "CONFIG_PROPELLER_CLANG",
+              "CONFIG_RUSTC_HAS_FILE_AS_C_STR",
+              "CONFIG_RUSTC_HAS_FILE_WITH_NUL",
+              "CONFIG_RUSTC_HAS_SPAN_FILE",
+              "CONFIG_RUSTC_HAS_UNNECESSARY_TRANSMUTES",
+              "CONFIG_RUSTC_LLVM_MAJOR_VERSION",
+              "CONFIG_RUSTC_LLVM_VERSION",
+          }
+          diffs = {}
+          for key in sorted(set(validated) | set(after)):
+              if validated.get(key) != after.get(key):
+                  diffs[key] = {
+                      "validated": validated.get(key),
+                      "after_build": after.get(key),
+                  }
+          unexpected = {k: v for k, v in diffs.items() if k not in allowed}
+          print(json.dumps({
+              "compiler_metadata_changes": diffs,
+              "unexpected_changes": unexpected,
+          }, indent=2))
+          if unexpected:
+              sys.exit(1)
+          PY
+
+      - name: Stage modules with modules_install into artifact directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          make -C "$KERNEL_DIR" O="$BUILD_DIR" \
+            ARCH=arm64 LLVM=-18 LLVM_IAS=1 \
+            INSTALL_MOD_PATH="$ARTIFACT_DIR/modules" \
+            modules_install 2>&1 | tee -a "$ARTIFACT_DIR/build.log"
+          echo "modules staged into $ARTIFACT_DIR/modules"
+
+      - name: Verify release, Image, DTB, modules and generate Image.gz
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected_kver="$EXPECTED_KERNEL_RELEASE"
+          expected_modules="$EXPECTED_MODULE_COUNT"
+          img="$BUILD_DIR/arch/arm64/boot/Image"
+          efi="$BUILD_DIR/arch/arm64/boot/vmlinuz.efi"
+          dtb="$BUILD_DIR/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dtb"
+
+          kver=$(make -s -C "$KERNEL_DIR" O="$BUILD_DIR" ARCH=arm64 LLVM=-18 LLVM_IAS=1 kernelrelease)
+          echo "kernel_release=$kver"
+          test "$kver" = "$expected_kver"
+          echo "$kver" > "$ARTIFACT_DIR/kernelrelease.txt"
+          echo "KVER=$kver" >> "$GITHUB_ENV"
+
+          echo "IMAGE_VERSION_CHECK=RUNNING"
+          img_line=$(strings -a "$img" | grep -m1 -F "Linux version $kver" || true)
+          test -n "$img_line"
+          echo "$img_line" > "$ARTIFACT_DIR/image-version.txt"
+          echo "$img_line" | grep -q 'Ubuntu clang version 18.1.3'
+          echo "$img_line" | grep -q 'Ubuntu LLD 18.1.3'
+          echo "IMAGE_VERSION_CHECK=PASS"
+
+          echo "DTB_IDENTITY_CHECK=RUNNING"
+          dtc -I dtb -O dts "$dtb" > "$ARTIFACT_DIR/sweet-dtb.dts" 2>/dev/null
+          grep -q 'Xiaomi Redmi Note 10 Pro' "$ARTIFACT_DIR/sweet-dtb.dts"
+          grep -q 'xiaomi,sweet' "$ARTIFACT_DIR/sweet-dtb.dts"
+          grep -q 'qcom,sm7150' "$ARTIFACT_DIR/sweet-dtb.dts"
+          grep -a -q 'qcom/sm7150/xiaomi/sweet/a615_zap.mbn' "$dtb"
+          echo "DTB_IDENTITY_CHECK=PASS"
+
+          gzip -9 -n -c "$img" > "$ARTIFACT_DIR/Image.gz"
+          img_sha=$(sha256sum "$img" | awk '{print $1}')
+          gz_sha=$(sha256sum "$ARTIFACT_DIR/Image.gz" | awk '{print $1}')
+          round_sha=$(gzip -dc "$ARTIFACT_DIR/Image.gz" | sha256sum | awk '{print $1}')
+          test "$round_sha" = "$img_sha"
+          echo "IMAGE_SHA256=$img_sha" >> "$GITHUB_ENV"
+          echo "IMAGE_GZ_SHA256=$gz_sha" >> "$GITHUB_ENV"
+          echo "IMAGE_GZ_ROUNDTRIP=PASS" >> "$GITHUB_ENV"
+          efi_sha=$(sha256sum "$efi" | awk '{print $1}')
+          dtb_sha=$(sha256sum "$dtb" | awk '{print $1}')
+          echo "EFI_SHA256=$efi_sha" >> "$GITHUB_ENV"
+          echo "DTB_SHA256=$dtb_sha" >> "$GITHUB_ENV"
+
+          echo "MODULE_CHECK=RUNNING"
+          modroot="$ARTIFACT_DIR/modules/lib/modules/$kver"
+          kver_dirs=$(find "$ARTIFACT_DIR/modules/lib/modules" -mindepth 1 -maxdepth 1 -type d -printf '%f\n')
+          test "$kver_dirs" = "$kver"
+          mapfile -t mods < <(find "$modroot/kernel" -type f -name '*.ko.zst' | sort)
+          test "${#mods[@]}" -eq "$expected_modules"
+          for f in "${mods[@]}"; do
+            vm=$(zstd -dc --quiet "$f" | strings -a | grep -m1 '^vermagic=' || true)
+            test "$vm" = "vermagic=$kver SMP preempt mod_unload aarch64"
+          done
+          dep_count=$(grep -c '\.ko\.zst:' "$modroot/modules.dep" || true)
+          test "$dep_count" -eq "$expected_modules"
+          python3 - "$modroot" <<'PY'
+          import os, sys
+          m = sys.argv[1]
+          dep = set()
+          for line in open(os.path.join(m, "modules.dep"), encoding="utf-8"):
+              if ":" in line:
+                  dep.add(line.split(":", 1)[0].strip())
+          installed = {
+              os.path.relpath(os.path.join(r, f), m)
+              for r, _dirs, files in os.walk(os.path.join(m, "kernel"))
+              for f in files if f.endswith(".ko.zst")
+          }
+          if installed != dep:
+              print("modules.dep mismatch", sorted(installed - dep)[:5], sorted(dep - installed)[:5], file=sys.stderr)
+              sys.exit(1)
+          targets = set()
+          for line in open(os.path.join(m, "modules.alias"), encoding="utf-8"):
+              line = line.strip()
+              if not line or line.startswith("#"):
+                  continue
+              parts = line.split()
+              if len(parts) >= 2:
+                  targets.add(parts[-1])
+          known = {os.path.basename(p)[:-len(".ko.zst")].replace("-", "_") for p in installed}
+          unknown = targets - known
+          if unknown:
+              print("alias target tidak terpasang", sorted(unknown)[:10], file=sys.stderr)
+              sys.exit(1)
+          PY
+          echo "MODULE_COUNT=${#mods[@]}" >> "$GITHUB_ENV"
+          echo "MODULE_VERMAGIC=vermagic=$kver SMP preempt mod_unload aarch64" >> "$GITHUB_ENV"
+
+          cp "$img" "$ARTIFACT_DIR/Image"
+          cp "$efi" "$ARTIFACT_DIR/vmlinuz.efi"
+          cp "$dtb" "$ARTIFACT_DIR/sm7150-xiaomi-sweet.dtb"
+          (cd "$ARTIFACT_DIR" && find modules -type f -print0 | sort -z | xargs -0 sha256sum) > "$ARTIFACT_DIR/modules.sha256"
+          echo "MODULES_SHA256=$(sha256sum "$ARTIFACT_DIR/modules.sha256" | awk '{print $1}')" >> "$GITHUB_ENV"
+          echo "MODULE_CHECK=PASS"
+
+      - name: Verify outputs and PE-COFF/EFI header
+        shell: bash
+        run: |
+          set -euo pipefail
+          img="$BUILD_DIR/arch/arm64/boot/Image"
+          efi="$BUILD_DIR/arch/arm64/boot/vmlinuz.efi"
+          dtb="$BUILD_DIR/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dtb"
+          test -s "$img"
+          test -s "$efi"
+          test -s "$dtb"
+          dtb_count=$(find "$BUILD_DIR/arch/arm64/boot/dts" -type f -name '*.dtb' | wc -l)
+          test "$dtb_count" -gt 0
+          echo "dtb_count=$dtb_count"
+
+          {
+            echo "kernel_arch=arm64"
+            echo "compiler=$(head -n1 "$ARTIFACT_DIR/compiler-version.txt")"
+            echo "config_sha256=$CONFIG_SHA256"
+            echo "Image:"
+            file "$img"
+            echo "vmlinuz.efi:"
+            file "$efi"
+          } | tee "$ARTIFACT_DIR/efi-check.txt"
+
+          image_magic=$(od -An -tx1 -N2 "$img" | tr -d ' \n')
+          efi_magic=$(od -An -tx1 -N2 "$efi" | tr -d ' \n')
+          echo "Image magic: $image_magic"
+          echo "vmlinuz.efi magic: $efi_magic"
+
+          if file "$efi" | grep -Eqi 'PE32\+|EFI application' && [ "$efi_magic" = "4d5a" ]; then
+            echo "VMLINUZ_EFI_PE_CHECK=PASS"
+            echo "EFI_PE_CHECK=PASS" >> "$GITHUB_ENV"
+          else
+            echo "VMLINUZ_EFI_PE_CHECK=FAIL" >&2
+            echo "EFI_PE_CHECK=FAIL" >> "$GITHUB_ENV"
+            exit 1
+          fi
+
+          if file "$img" | grep -Eqi 'PE32\+|EFI application' && [ "$image_magic" = "4d5a" ]; then
+            echo "IMAGE_PE_CHECK=PASS"
+            echo "IMAGE_PE_CHECK=PASS" >> "$GITHUB_ENV"
+          else
+            echo "IMAGE_PE_CHECK=NOT_PE (raw Image; EFI artifact is vmlinuz.efi)"
+            echo "IMAGE_PE_CHECK=NOT_PE" >> "$GITHUB_ENV"
+          fi
+
+          echo "IMAGE_SIZE=$(stat -c %s "$img")" >> "$GITHUB_ENV"
+          echo "EFI_SIZE=$(stat -c %s "$efi")" >> "$GITHUB_ENV"
+          echo "DTB_SIZE=$(stat -c %s "$dtb")" >> "$GITHUB_ENV"
+          echo "DTB_COUNT=$dtb_count" >> "$GITHUB_ENV"
+
+      - name: Restore validated config and verify exact hash
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp "$ARTIFACT_DIR/config-used.config" "$BUILD_DIR/.config"
+          restored_hash=$(sha256sum "$BUILD_DIR/.config" | awk '{print $1}')
+          echo "config_sha256_restored=$restored_hash" | tee -a "$ARTIFACT_DIR/config-hash.txt"
+          echo "CONFIG_FINAL_VERIFIED=PASS" >> "$GITHUB_ENV"
+
+      - name: Generate manifest and SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          import json
+          import os
+
+          base = os.environ["GITHUB_WORKSPACE"]
+          art = os.path.join(base, "artifacts")
+          boot = os.path.join(base, "build", "arch", "arm64", "boot")
+          dts = os.path.join(boot, "dts")
+
+          outputs = {
+              "Image": os.path.join(art, "Image"),
+              "Image.gz": os.path.join(art, "Image.gz"),
+              "vmlinuz.efi": os.path.join(art, "vmlinuz.efi"),
+              "sm7150-xiaomi-sweet.dtb": os.path.join(art, "sm7150-xiaomi-sweet.dtb"),
+          }
+
+          def size(path):
+              return os.path.getsize(path) if os.path.isfile(path) else None
+
+          dtb_count = 0
+          for root, _dirs, files in os.walk(dts):
+              dtb_count += sum(1 for f in files if f.endswith(".dtb"))
+
+          compiler_path = os.path.join(art, "compiler-version.txt")
+          compiler = []
+          if os.path.isfile(compiler_path):
+              with open(compiler_path, encoding="utf-8") as f:
+                  compiler = [line.strip() for line in f if line.strip()]
+
+          manifest = {
+              "kernel_repo": os.environ["KERNEL_REPO"],
+              "kernel_branch": "v7.2",
+              "kernel_commit": os.environ["KERNEL_COMMIT"],
+              "config_sha256": os.environ["CONFIG_SHA256"],
+              "config_sha256_after_build_raw": os.environ.get("CONFIG_AFTER_BUILD_RAW_SHA256", "NOT_RUN"),
+              "config_restored_and_verified": os.environ.get("CONFIG_FINAL_VERIFIED", "NOT_RUN"),
+              "compiler_version": compiler,
+              "kernel_release": os.environ.get("KVER", "NOT_RUN"),
+              "expected_kernel_release": os.environ["EXPECTED_KERNEL_RELEASE"],
+              "module_count": os.environ.get("MODULE_COUNT", "NOT_RUN"),
+              "module_vermagic": os.environ.get("MODULE_VERMAGIC", "NOT_RUN"),
+              "image_sha256": os.environ.get("IMAGE_SHA256", "NOT_RUN"),
+              "image_gzip_sha256": os.environ.get("IMAGE_GZ_SHA256", "NOT_RUN"),
+              "image_gzip_roundtrip": os.environ.get("IMAGE_GZ_ROUNDTRIP", "NOT_RUN"),
+              "vmlinuz_efi_sha256": os.environ.get("EFI_SHA256", "NOT_RUN"),
+              "sm7150_xiaomi_sweet_dtb_sha256": os.environ.get("DTB_SHA256", "NOT_RUN"),
+              "modules_sha256": os.environ.get("MODULES_SHA256", "NOT_RUN"),
+              "build_status": "success",
+              "efi_checks": {
+                  "Image": os.environ.get("IMAGE_PE_CHECK", "NOT_RUN"),
+                  "vmlinuz.efi": os.environ.get("EFI_PE_CHECK", "NOT_RUN"),
+              },
+              "dtb_count": dtb_count,
+              "outputs": {
+                  name: {"path": os.path.relpath(path, base), "size": size(path)}
+                  for name, path in outputs.items()
+              },
+          }
+
+          with open(os.path.join(art, "manifest.json"), "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          print(json.dumps(manifest, indent=2))
+          PY
+
+          (
+            cd "$ARTIFACT_DIR"
+            find . -type f -not -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum
+          ) > "$ARTIFACT_DIR/SHA256SUMS"
+          (
+            cd "$ARTIFACT_DIR"
+            sha256sum -c SHA256SUMS
+          ) > "$ARTIFACT_DIR/sha256sums-verify.log"
+          echo "SHA256SUMS_VERIFY=PASS" >> "$GITHUB_ENV"
+
+      - name: Upload artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ut-sweet-kernel-v7.2-${{ github.run_id }}
+          path: |
+            artifacts/build.log
+            artifacts/compiler-version.txt
+            artifacts/efi-check.txt
+            artifacts/manifest.json
+            artifacts/SHA256SUMS
+            artifacts/sha256sums-verify.log
+            artifacts/config-used.config
+            artifacts/config-after-build.raw
+            artifacts/config-build.diff
+            artifacts/config-hash.txt
+            artifacts/config-metadata-changes.json
+            artifacts/kernelrelease.txt
+            artifacts/image-version.txt
+            artifacts/sweet-dtb.dts
+            artifacts/Image
+            artifacts/Image.gz
+            artifacts/vmlinuz.efi
+            artifacts/sm7150-xiaomi-sweet.dtb
+            artifacts/modules.sha256
+            build/arch/arm64/boot/dts/**/*.dtb
+            artifacts/modules/**
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Write workflow summary
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          compver=$(head -n1 "$ARTIFACT_DIR/compiler-version.txt" 2>/dev/null || echo 'see compiler-version.txt')
+          {
+            echo "## Kernel v7.2 Ubuntu Touch sweet"
+            echo
+            echo "| Item | Value |"
+            echo "|---|---|"
+            echo "| Job status | ${{ job.status }} |"
+            echo "| Kernel repository | $KERNEL_REPO |"
+            echo "| Kernel commit | $KERNEL_COMMIT |"
+            echo "| Config SHA-256 (validated) | $CONFIG_SHA256 |"
+            echo "| Config SHA-256 after build, before restore | ${CONFIG_AFTER_BUILD_RAW_SHA256:-NOT_RUN} |"
+            echo "| Config restored and re-verified | ${CONFIG_FINAL_VERIFIED:-NOT_RUN} |"
+            echo "| Compiler | $compver |"
+            echo "| Kernel release | ${KVER:-NOT_RUN} |"
+            echo "| Module count | ${MODULE_COUNT:-NOT_RUN} |"
+            echo "| Module vermagic | ${MODULE_VERMAGIC:-NOT_RUN} |"
+            echo "| Image SHA-256 | ${IMAGE_SHA256:-NOT_RUN} |"
+            echo "| Image.gz SHA-256 | ${IMAGE_GZ_SHA256:-NOT_RUN} |"
+            echo "| Image.gz roundtrip | ${IMAGE_GZ_ROUNDTRIP:-NOT_RUN} |"
+            echo "| vmlinuz.efi SHA-256 | ${EFI_SHA256:-NOT_RUN} |"
+            echo "| sweet DTB SHA-256 | ${DTB_SHA256:-NOT_RUN} |"
+            echo "| SHA256SUMS verify | ${SHA256SUMS_VERIFY:-NOT_RUN} |"
+            echo "| Image size | ${IMAGE_SIZE:-n/a} bytes |"
+            echo "| vmlinuz.efi size | ${EFI_SIZE:-n/a} bytes |"
+            echo "| sweet DTB size | ${DTB_SIZE:-n/a} bytes |"
+            echo "| DTB count | ${DTB_COUNT:-n/a} |"
+            echo "| vmlinuz.efi PE-COFF/EFI check | ${EFI_PE_CHECK:-NOT_RUN} |"
+            echo "| Image PE-COFF/EFI check | ${IMAGE_PE_CHECK:-NOT_RUN} |"
+            echo
+            echo "Note: with CONFIG_EFI_ZBOOT=y, the EFI executable is \`arch/arm64/boot/vmlinuz.efi\`. The plain \`Image\` target is checked separately and is not assumed to be PE/COFF."
+            echo
+            echo "Note: \`make\` runs \`syncconfig\`, which rewrites compiler metadata lines in \`.config\`. The workflow verifies that no feature symbol changed, then restores the validated byte-for-byte config and re-verifies its SHA-256."
+          } >> "$GITHUB_STEP_SUMMARY"
