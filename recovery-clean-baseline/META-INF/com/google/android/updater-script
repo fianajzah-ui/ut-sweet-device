@@ -1,0 +1,1 @@
+# Custom OrangeFox clean baseline; removes only LD_DEBUG instrumentation + clears old LightDM logs; backups first.

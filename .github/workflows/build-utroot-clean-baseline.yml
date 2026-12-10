@@ -1,0 +1,139 @@
+name: Build UTROOT clean baseline recovery
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install packaging tools
+        run: sudo apt-get update && sudo apt-get install -y zip unzip
+
+      - name: Build clean baseline recovery ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SRC="$GITHUB_WORKSPACE/recovery-clean-baseline"
+          PKG="$RUNNER_TEMP/utroot-clean-baseline-package"
+          OUT="$GITHUB_WORKSPACE/utroot-clean-baseline.zip"
+
+          rm -rf "$PKG"
+          mkdir -p "$PKG/META-INF/com/google/android"
+
+          cp "$SRC/clean-baseline.sh" "$PKG/clean-baseline.sh"
+          cp "$SRC/META-INF/com/google/android/update-binary" \
+             "$PKG/META-INF/com/google/android/update-binary"
+          cp "$SRC/META-INF/com/google/android/updater-script" \
+             "$PKG/META-INF/com/google/android/updater-script"
+
+          chmod +x "$PKG/META-INF/com/google/android/update-binary"
+          chmod +x "$PKG/clean-baseline.sh" 2>/dev/null || true
+
+          rm -f "$OUT"
+          (cd "$PKG" && zip -r "$OUT" .)
+
+      - name: Verify syntax + safe clean baseline contract
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ZIP="$GITHUB_WORKSPACE/utroot-clean-baseline.zip"
+          TMP="$RUNNER_TEMP/verify-clean-baseline"
+          rm -rf "$TMP"
+          mkdir -p "$TMP"
+
+          unzip -t "$ZIP"
+
+          unzip -p "$ZIP" clean-baseline.sh > "$TMP/clean-baseline.sh"
+          unzip -p "$ZIP" META-INF/com/google/android/update-binary > "$TMP/update-binary"
+
+          sh -n "$TMP/clean-baseline.sh"
+          sh -n "$TMP/update-binary"
+
+          S="$TMP/clean-baseline.sh"
+          grep -q 'lomiri-greeter-wrapper.bak-before-lddebug-all' "$S"
+          grep -q 'LD_DEBUG=all' "$S"
+          grep -q 'LD_DEBUG_VERBOSE=1' "$S"
+          grep -q 'lightdm.log' "$S"
+          grep -q 'unity-system-compositor.log' "$S"
+          grep -q 'seat0-greeter.log' "$S"
+          grep -q 'optional_static_tls' "$S"
+          grep -q 'LD_PRELOAD' "$S"
+          ! grep -nE '(^|[[:space:]])(mkfs|mke2fs|mkfs\.[a-z0-9]+)([[:space:]]|$)' "$S"
+          ! grep -nE 'of=/dev/|mkfs.*UTROOT|mkfs.*rootfs' "$S"
+
+      - name: Test against fake UTROOT + backup + clear + restore
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          S="$PWD/recovery-clean-baseline/clean-baseline.sh"
+          T="$RUNNER_TEMP/fake-clean-baseline"
+          ROOT="$T/root"
+          SHARED="$T/shared"
+
+          rm -rf "$T"
+          mkdir -p "$ROOT/sbin" "$ROOT/usr/bin" "$ROOT/usr/share/ubuntu-touch-session" \
+                   "$ROOT/var/log/lightdm" "$ROOT/usr/lib/aarch64-linux-gnu" "$SHARED"
+
+          : > "$ROOT/sbin/init"
+          cat > "$ROOT/usr/bin/lomiri-greeter-wrapper" <<'EOF'
+          #!/bin/sh
+          set +u
+          export LD_DEBUG=all
+          export LD_DEBUG_VERBOSE=1
+          export MIR_SERVER_ENABLE_MIRCLIENT=1
+          sleep 1
+          kill 1 2>/dev/null || true
+          exec lomiri --mode=greeter
+          EOF
+
+          cat > "$ROOT/usr/bin/lomiri-greeter-wrapper.bak-before-lddebug-all" <<'EOF'
+          #!/bin/sh
+          set +u
+          export MIR_SERVER_ENABLE_MIRCLIENT=1
+          sleep 1
+          kill 1 2>/dev/null || true
+          exec lomiri --mode=greeter
+          EOF
+
+          printf 'export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libtls-padding.so\n' \
+            > "$ROOT/usr/share/ubuntu-touch-session/lsc-wrapper"
+          printf 'old-lightdm\n' > "$ROOT/var/log/lightdm/lightdm.log"
+          printf 'old-unity\n' > "$ROOT/var/log/lightdm/unity-system-compositor.log"
+          printf 'old-greeter\n' > "$ROOT/var/log/lightdm/seat0-greeter.log"
+          : > "$ROOT/usr/lib/aarch64-linux-gnu/libtls-padding.so"
+
+          UTROOT_MOUNT="$ROOT" UTROOT_DIAGNOSTIC_SHARED="$SHARED" sh "$S"
+
+          ! grep -aqE '^export LD_DEBUG=all$' "$ROOT/usr/bin/lomiri-greeter-wrapper"
+          ! grep -aqE '^export LD_DEBUG_VERBOSE=1$' "$ROOT/usr/bin/lomiri-greeter-wrapper"
+          grep -q 'export MIR_SERVER_ENABLE_MIRCLIENT=1' "$ROOT/usr/bin/lomiri-greeter-wrapper"
+          grep -q 'export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libtls-padding.so' \
+            "$ROOT/usr/share/ubuntu-touch-session/lsc-wrapper"
+
+          test ! -s "$ROOT/var/log/lightdm/lightdm.log"
+          test ! -s "$ROOT/var/log/lightdm/unity-system-compositor.log"
+          test ! -s "$ROOT/var/log/lightdm/seat0-greeter.log"
+
+          find "$SHARED" -name lomiri-greeter-wrapper.current -type f | grep .
+          find "$SHARED" -name lightdm.log -type f -path '*lightdm.before*' | grep .
+          find "$SHARED" -name seat0-greeter.log -type f -path '*lightdm.before*' | grep .
+
+      - name: Upload clean baseline recovery artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: utroot-clean-baseline
+          path: utroot-clean-baseline.zip
+          if-no-files-found: error
+          retention-days: 30
