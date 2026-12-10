@@ -1,0 +1,23 @@
+#!/sbin/sh
+# Minimal OrangeFox recovery updater untuk paket firmware UTROOT.
+# Tidak menyentuh partisi lain; semua tindakan ada di recovery-repair.sh.
+set -eu
+
+OUTFD=${2:-1}
+ZIPFILE=${3:-}
+
+[ -n "$ZIPFILE" ] || { echo "ZIPFILE tidak diberikan" >&2; exit 1; }
+[ -f "$ZIPFILE" ] || { echo "ZIPFILE tidak ada: $ZIPFILE" >&2; exit 1; }
+
+RECOVERY_WORK=${RECOVERY_TMP:-/tmp}/utroot-firmware-recovery
+mkdir -p "$RECOVERY_WORK"
+rm -rf "$RECOVERY_WORK"
+mkdir -p "$RECOVERY_WORK"
+
+echo "Pasang firmware sweet ke UTROOT; tidak memformat."
+echo "Memerlukan partisi ext4 LABEL=UTROOT yang sudah ada."
+
+unzip -o -q "$ZIPFILE" recovery-repair.sh utroot-firmware-repair.tar.gz -d "$RECOVERY_WORK"
+chmod +x "$RECOVERY_WORK/recovery-repair.sh" 2>/dev/null || true
+
+sh "$RECOVERY_WORK/recovery-repair.sh" "$RECOVERY_WORK/utroot-firmware-repair.tar.gz"

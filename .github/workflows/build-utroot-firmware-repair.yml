@@ -1,0 +1,70 @@
+name: Build UTROOT firmware repair
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'utroot-firmware-recovery-package/**'
+      - '.github/workflows/build-utroot-firmware-repair.yml'
+  pull_request:
+    paths:
+      - 'utroot-firmware-recovery-package/**'
+      - '.github/workflows/build-utroot-firmware-repair.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate package
+        working-directory: utroot-firmware-recovery-package
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -f recovery-repair.sh
+          test -f utroot-firmware-repair.tar.gz
+          test -f META-INF/com/google/android/update-binary
+          test -f META-INF/com/google/android/updater-script
+
+          sh -n recovery-repair.sh
+          sh -n META-INF/com/google/android/update-binary
+
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+
+          tar -xzf utroot-firmware-repair.tar.gz -C "$tmpdir" ./tools/repair-utroot-firmware.sh
+          sh -n "$tmpdir/tools/repair-utroot-firmware.sh"
+
+          tar -tzf utroot-firmware-repair.tar.gz >/dev/null
+
+      - name: Build recovery ZIP
+        working-directory: utroot-firmware-recovery-package
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p dist
+          rm -f dist/utroot-firmware-repair-anykernel.zip
+
+          zip -qr dist/utroot-firmware-repair-anykernel.zip \
+            recovery-repair.sh \
+            META-INF \
+            utroot-firmware-repair.tar.gz
+
+          unzip -t dist/utroot-firmware-repair-anykernel.zip
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: utroot-firmware-repair-anykernel
+          path: utroot-firmware-recovery-package/dist/utroot-firmware-repair-anykernel.zip
+          if-no-files-found: error
