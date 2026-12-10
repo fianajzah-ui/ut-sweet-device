@@ -1,43 +1,83 @@
 #!/sbin/sh
-# OrangeFox recovery: add only /loader/loader.conf to ESP; backup first; no format/repartition.
-set -eu
+# OrangeFox recovery v2. Known-working diagnostic style + verbose error tracing.
+set -x
 
 OUTFD=${2:-1}
 ZIPFILE=${3:-}
 [ -n "$ZIPFILE" ] || { echo "ZIPFILE tidak diberikan" >&2; exit 1; }
 [ -f "$ZIPFILE" ] || { echo "ZIPFILE tidak ada: $ZIPFILE" >&2; exit 1; }
 
-WORK=${RECOVERY_TMP:-/tmp}/utroot-esp-add-loader-conf-work
-mkdir -p "$WORK"
-rm -rf "$WORK"
+WORK=${RECOVERY_TMP:-/tmp}/utroot-esp-add-loader-conf-v2-work
 mkdir -p "$WORK"
 
-ZIP_DIR=
-case "$ZIPFILE" in
-    */*) ZIP_DIR=${ZIPFILE%/*} ;;
-esac
-
-if [ -n "${UTROOT_DIAGNOSTIC_SHARED:-}" ]; then
-    :
-elif [ -n "$ZIP_DIR" ] && [ -d "$ZIP_DIR" ]; then
-    UTROOT_DIAGNOSTIC_SHARED=$ZIP_DIR
-elif [ -d /sdcard1/Documents ]; then
-    UTROOT_DIAGNOSTIC_SHARED=/sdcard1/Documents
+# Output log beside output, if shared storage is available.
+if [ -d /sdcard1/Documents ]; then
+    SHARED=/sdcard1/Documents
 elif [ -d /sdcard/Documents ]; then
-    UTROOT_DIAGNOSTIC_SHARED=/sdcard/Documents
+    SHARED=/sdcard/Documents
 elif [ -d /sdcard1 ]; then
-    UTROOT_DIAGNOSTIC_SHARED=/sdcard1
+    SHARED=/sdcard1
 elif [ -d /sdcard ]; then
-    UTROOT_DIAGNOSTIC_SHARED=/sdcard
+    SHARED=/sdcard
+else
+    SHARED=/tmp
 fi
-if [ -n "${UTROOT_DIAGNOSTIC_SHARED:-}" ]; then export UTROOT_DIAGNOSTIC_SHARED; fi
+LOG="$SHARED/utroot-esp-add-loader-conf-v2.log"
+mkdir -p "$SHARED" 2>/dev/null || true
+: > "$LOG" 2>/dev/null || true
 
-echo "Source ZIP directory: ${ZIP_DIR:-unknown}"
-echo "Output/backup root: ${UTROOT_DIAGNOSTIC_SHARED:-automatic}"
-echo "ESP_DEV=${ESP_DEV:-/dev/block/by-name/cache}"
-echo "ESP_MOUNT=${ESP_MOUNT:-auto}"
-echo "To force ESP_MOUNT, recovery shell + sh script is required."
+say() {
+    echo "$*"
+    echo "$*" >> "$LOG" 2>/dev/null || true
+}
 
-unzip -o -q "$ZIPFILE" add-loader-conf.sh -d "$WORK"
-chmod +x "$WORK/add-loader-conf.sh" 2>/dev/null || true
-sh "$WORK/add-loader-conf.sh"
+trap 'rc=$?; say "ERROR rc=$rc line=$LINENO"; exit $rc' EXIT
+
+say "=== V2 UPDATE-BINARY BEGIN ==="
+say "ZIPFILE=$ZIPFILE"
+say "WORK=$WORK"
+say "LOG=$LOG"
+ls -lah "$ZIPFILE" || true
+
+say "=== ZIP TEST ==="
+if ! unzip -t "$ZIPFILE"; then
+    say "ERROR unzip -t failed"
+    exit 1
+fi
+
+say "=== ZIP LIST ==="
+unzip -l "$ZIPFILE" || true
+
+say "=== EXTRACT add-loader-conf.sh VIA unzip -p ==="
+if ! unzip -p "$ZIPFILE" add-loader-conf.sh > "$WORK/add-loader-conf.sh"; then
+    say "ERROR unzip -p add-loader-conf.sh failed"
+    exit 1
+fi
+
+ls -lah "$WORK/add-loader-conf.sh"
+say "=== EXTRACTED SCRIPT HEAD ==="
+head -n 5 "$WORK/add-loader-conf.sh" || true
+
+say "=== SYNTAX CHECK ==="
+if ! sh -n "$WORK/add-loader-conf.sh"; then
+    say "ERROR sh -n failed"
+    exit 1
+fi
+
+say "=== RUN add-loader-conf.sh WITH sh -x ==="
+# Also preserve shell command trace in $LOG, while showing it on recovery output.
+if [ -w "$LOG" ]; then
+    if ! sh -x "$WORK/add-loader-conf.sh" 2>&1; then
+        say "ERROR add-loader-conf.sh failed"
+        exit 1
+    fi
+else
+    if ! sh -x "$WORK/add-loader-conf.sh"; then
+        say "ERROR add-loader-conf.sh failed"
+        exit 1
+    fi
+fi
+
+say "=== V2 UPDATE-BINARY DONE ==="
+trap - EXIT
+exit 0
