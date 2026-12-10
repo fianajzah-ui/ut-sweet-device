@@ -16,7 +16,9 @@ mkdir -p "$FILTERED" "$LIGHTDM_OUT" "$UNITY_OUT" "$GREETER_OUT" "$JOURNAL_OUT"
 exec 3>&1
 exec 1>"$OUT" 2>&1
 
-RELEVANT='SIGSEGV|signal 11|terminated with signal|Failed|ERROR|Unable|Cannot|failed to|q\.so|libcutils|libhybris|maliit|mir_socket|mirserver|Lomiri|Greeter|lightdm|EGL|DRM|KMS|MESA|ENXIO|a615|a630|GMU|SQE|DSI|panel|No EDID|fd_pipe|VT mode|Virtual Terminal|static TLS|LD_DEBUG|optional_static_tls|LD_PRELOAD|libtls-padding'
+# Only concrete diagnostic hits. Never match broad `ERROR`, `Mir`, `Lomiri`, `EGL`, or `render`
+# because a huge `LD_DEBUG=all` stream contains those words in symbol/relocation lines.
+RELEVANT='cannot allocate memory in static TLS block|Failed to load hybris linker|q\.so.*cannot allocate|dlopen failed: library|failed to load bionic libc\.so|libcutils\.so.*not found|maliit-server|mir_socket.*No such file|mir_socket.*not found|kill.*No such process|SIGSEGV|Segmentation fault|terminated with signal 11|signal 11|terminated with signal|Failed to set (the )?current VT mode|Failed to set current VT mode|Failed to start.*greeter|Greeter.*failed|failed to start a greeter|Mesa/NativeSurface|MESA( error)?:.*(ENXIO|allocation failed|get_param|failed)|MESA.*(ENXIO|allocation failed|get_param.*failed)|mirserver.*(ERROR|Failed)|EGL.*failed|DRM.*failed|KMS.*failed|a615.*(error|failed|Unable|Cannot)|a630.*(error|failed)|GMU.*(error|failed)|SQE.*(error|failed)|gpu hw init failed|Unable to load.*a615|Cannot.*a615|ENXIO.*fd_pipe|fd_pipe_new2.*allocation failed|No EDID.*Unable|Unable to determine the current display mode'
 LD_DEBUG_LINE='^[[:space:]]*[0-9]+:[[:space:]]*'
 
 log_section() { printf '\n===== %s =====\n' "$*"; }
@@ -92,17 +94,9 @@ save_head_tail() {
     prefix=$2
     if [ ! -f "$input" ]; then return 0; fi
 
-    # Strip NULs, discard loader relocation dumps, keep only diagnostic hits.
-    clean="$prefix.clean-input.tmp"
-    tr -d '\000' < "$input" > "$clean" 2>/dev/null || cp "$input" "$clean" 2>/dev/null || return 0
-
-    filter_stream < "$clean" | head -n 300 > "$prefix.first-relevant.txt"
-    filter_stream < "$clean" | tail -n 300 > "$prefix.last-relevant.txt"
-
-    grep -a -vE "$LD_DEBUG_LINE" "$clean" 2>/dev/null | head -n 500 > "$prefix.non-lddebug.head.txt" || true
-    grep -a -vE "$LD_DEBUG_LINE" "$clean" 2>/dev/null | tail -n 500 > "$prefix.non-lddebug.tail.txt" || true
-
-    rm -f "$clean" 2>/dev/null || true
+    # Stream input. Never make a full cleaned copy or archive loader relocation dumps.
+    filter_stream < "$input" | head -n 300 > "$prefix.first-relevant.txt"
+    filter_stream < "$input" | tail -n 300 > "$prefix.last-relevant.txt"
 }
 
 count_match() {
@@ -204,8 +198,6 @@ if [ -f "$ROOT/sbin/init" ] || [ -L "$ROOT/sbin/init" ]; then
     save_head_tail "$LIGHTDM/seat0-greeter.log" "$GREETER_OUT/seat0-greeter"
     echo "--- first relevant ---"; head -n 120 "$GREETER_OUT/seat0-greeter.first-relevant.txt" 2>/dev/null || true
     echo "--- last relevant ---"; tail -n 120 "$GREETER_OUT/seat0-greeter.last-relevant.txt" 2>/dev/null || true
-    echo "--- non-LD_DEBUG head ---"; head -n 120 "$GREETER_OUT/seat0-greeter.non-lddebug.head.txt" 2>/dev/null || true
-    echo "--- non-LD_DEBUG tail ---"; tail -n 120 "$GREETER_OUT/seat0-greeter.non-lddebug.tail.txt" 2>/dev/null || true
 
     log_section "ACCUMULATED LOG COUNTS (NOT NECESSARILY FRESH BOOT)"
     echo "q_tls=$(count_match 'cannot allocate memory in static TLS block' "$LIGHTDM/seat0-greeter.log")"
