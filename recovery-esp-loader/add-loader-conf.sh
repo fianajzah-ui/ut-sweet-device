@@ -151,6 +151,7 @@ dump_esp_diagnostic() {
 
 # Find mounted ESP, existing ESP_DEV, explicit ESP_MOUNT, or auto-scan.
 if [ -z "$ESP_MOUNT" ]; then
+    echo "=== FIND_MOUNTED_ESP ==="
     found=$(find_mounted_esp || true)
     if [ -n "$found" ]; then
         ESP_MOUNT=$found
@@ -165,7 +166,9 @@ if [ -z "$ESP_MOUNT" ]; then
         fi
         OWNED=1
         echo "AUTO ESP_MOUNT=$ESP_MOUNT from ESP_DEV=$ESP_DEV"
-    elif found=$(find_esp_device || true); then
+    else
+        echo "=== FIND_ESP_DEVICE ==="
+        found=$(find_esp_device || true)
         if [ -n "$found" ]; then
             ESP_DEV=$found
             ESP_MOUNT=$ESP_TMP
@@ -181,9 +184,6 @@ if [ -z "$ESP_MOUNT" ]; then
             dump_esp_diagnostic
             exit 1
         fi
-    else
-        dump_esp_diagnostic
-        exit 1
     fi
 fi
 ESP_MOUNT=${ESP_MOUNT%/}

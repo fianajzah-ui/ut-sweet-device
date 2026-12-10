@@ -1,5 +1,5 @@
 #!/sbin/sh
-# OrangeFox recovery v4. Known-working diagnostic style + verbose error tracing.
+# OrangeFox recovery v5. Known-working diagnostic style + full verbose error tracing.
 set -ex
 
 OUTFD=${2:-1}
@@ -7,7 +7,7 @@ ZIPFILE=${3:-}
 [ -n "$ZIPFILE" ] || { echo "ZIPFILE tidak diberikan" >&2; exit 1; }
 [ -f "$ZIPFILE" ] || { echo "ZIPFILE tidak ada: $ZIPFILE" >&2; exit 1; }
 
-WORK=${RECOVERY_TMP:-/tmp}/utroot-esp-add-loader-conf-v4-work
+WORK=${RECOVERY_TMP:-/tmp}/utroot-esp-add-loader-conf-v5-work
 if ! mkdir -p "$WORK"; then
     echo "ERROR cannot create WORK=$WORK"
     exit 1
@@ -25,7 +25,7 @@ elif [ -d /sdcard ]; then
 else
     SHARED=/tmp
 fi
-LOG="$SHARED/utroot-esp-add-loader-conf-v4.log"
+LOG="$SHARED/utroot-esp-add-loader-conf-v5.log"
 mkdir -p "$SHARED" 2>/dev/null || true
 : > "$LOG" 2>/dev/null || true
 
@@ -36,7 +36,7 @@ say() {
 
 trap 'rc=$?; say "ERROR rc=$rc"; exit $rc' EXIT
 
-say "=== V4 UPDATE-BINARY BEGIN ==="
+say "=== V5 UPDATE-BINARY BEGIN ==="
 say "ZIPFILE=$ZIPFILE"
 say "WORK=$WORK"
 say "LOG=$LOG"
@@ -67,20 +67,22 @@ if ! sh -n "$WORK/add-loader-conf.sh"; then
     exit 1
 fi
 
-say "=== RUN add-loader-conf.sh WITH sh -x ==="
-# Also preserve shell command trace in $LOG, while showing it on recovery output.
-if [ -w "$LOG" ]; then
-    if ! sh -x "$WORK/add-loader-conf.sh" 2>&1; then
-        say "ERROR add-loader-conf.sh failed"
-        exit 1
-    fi
+say "=== RUN add-loader-conf.sh WITH sh -x + FULL TRACE LOG ==="
+TRACE="$SHARED/utroot-esp-add-loader-conf-v5-trace.log"
+say "TRACE=$TRACE"
+: > "$TRACE" 2>/dev/null || true
+
+if sh -x "$WORK/add-loader-conf.sh" > "$TRACE" 2>&1; then
+    say "=== add-loader-conf.sh output ==="
+    cat "$TRACE" 2>/dev/null || true
 else
-    if ! sh -x "$WORK/add-loader-conf.sh"; then
-        say "ERROR add-loader-conf.sh failed"
-        exit 1
-    fi
+    rc=$?
+    say "ERROR add-loader-conf.sh failed rc=$rc"
+    say "=== add-loader-conf.sh output before failure ==="
+    cat "$TRACE" 2>/dev/null || true
+    exit "$rc"
 fi
 
-say "=== V4 UPDATE-BINARY DONE ==="
+say "=== V5 UPDATE-BINARY DONE ==="
 trap - EXIT
 exit 0
