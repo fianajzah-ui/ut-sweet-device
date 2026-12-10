@@ -1,6 +1,6 @@
 #!/sbin/sh
-# OrangeFox recovery v2. Known-working diagnostic style + verbose error tracing.
-set -x
+# OrangeFox recovery v3. Known-working diagnostic style + verbose error tracing.
+set -ex
 
 OUTFD=${2:-1}
 ZIPFILE=${3:-}
@@ -8,7 +8,10 @@ ZIPFILE=${3:-}
 [ -f "$ZIPFILE" ] || { echo "ZIPFILE tidak ada: $ZIPFILE" >&2; exit 1; }
 
 WORK=${RECOVERY_TMP:-/tmp}/utroot-esp-add-loader-conf-v2-work
-mkdir -p "$WORK"
+if ! mkdir -p "$WORK"; then
+    echo "ERROR cannot create WORK=$WORK"
+    exit 1
+fi
 
 # Output log beside output, if shared storage is available.
 if [ -d /sdcard1/Documents ]; then
@@ -31,9 +34,9 @@ say() {
     echo "$*" >> "$LOG" 2>/dev/null || true
 }
 
-trap 'rc=$?; say "ERROR rc=$rc line=$LINENO"; exit $rc' EXIT
+trap 'rc=$?; say "ERROR rc=$rc"; exit $rc' EXIT
 
-say "=== V2 UPDATE-BINARY BEGIN ==="
+say "=== V3 UPDATE-BINARY BEGIN ==="
 say "ZIPFILE=$ZIPFILE"
 say "WORK=$WORK"
 say "LOG=$LOG"
@@ -78,6 +81,6 @@ else
     fi
 fi
 
-say "=== V2 UPDATE-BINARY DONE ==="
+say "=== V3 UPDATE-BINARY DONE ==="
 trap - EXIT
 exit 0
