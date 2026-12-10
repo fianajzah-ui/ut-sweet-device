@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - build-utroot-firmware-repair
     paths:
       - 'utroot-firmware-recovery-package/**'
       - '.github/workflows/build-utroot-firmware-repair.yml'
