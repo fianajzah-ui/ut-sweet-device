@@ -1,0 +1,128 @@
+name: Build UTROOT ESP add loader conf
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install packaging tools
+        run: sudo apt-get update && sudo apt-get install -y zip unzip
+
+      - name: Build ESP add loader conf recovery ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SRC="$GITHUB_WORKSPACE/recovery-esp-loader"
+          PKG="$RUNNER_TEMP/utroot-esp-add-loader-conf-package"
+          OUT="$GITHUB_WORKSPACE/utroot-esp-add-loader-conf.zip"
+
+          rm -rf "$PKG"
+          mkdir -p "$PKG/META-INF/com/google/android"
+
+          cp "$SRC/add-loader-conf.sh" "$PKG/add-loader-conf.sh"
+          cp "$SRC/META-INF/com/google/android/update-binary" \
+             "$PKG/META-INF/com/google/android/update-binary"
+          cp "$SRC/META-INF/com/google/android/updater-script" \
+             "$PKG/META-INF/com/google/android/updater-script"
+
+          chmod +x "$PKG/META-INF/com/google/android/update-binary"
+          chmod +x "$PKG/add-loader-conf.sh" 2>/dev/null || true
+
+          rm -f "$OUT"
+          (cd "$PKG" && zip -r "$OUT" .)
+
+      - name: Verify syntax + safe contract
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ZIP="$GITHUB_WORKSPACE/utroot-esp-add-loader-conf.zip"
+          TMP="$RUNNER_TEMP/verify-esp-add-loader-conf"
+          rm -rf "$TMP"
+          mkdir -p "$TMP"
+
+          unzip -t "$ZIP"
+          unzip -p "$ZIP" add-loader-conf.sh > "$TMP/add-loader-conf.sh"
+          unzip -p "$ZIP" META-INF/com/google/android/update-binary > "$TMP/update-binary"
+
+          sh -n "$TMP/add-loader-conf.sh"
+          sh -n "$TMP/update-binary"
+
+          S="$TMP/add-loader-conf.sh"
+          grep -q 'loader.conf' "$S"
+          grep -q 'default ubuntu' "$S"
+          grep -q 'timeout 3' "$S"
+          grep -q 'BOOTAA64.EFI' "$S"
+          grep -q 'vmlinuz.efi' "$S"
+          grep -q 'initramfs.cpio.gz' "$S"
+          grep -q 'sm7150-xiaomi-sweet.dtb' "$S"
+          grep -q 'ubuntu.conf' "$S"
+          ! grep -nE '(^|[[:space:]])(mkfs|mke2fs|mkfs\.[a-z0-9]+)([[:space:]]|$)' "$S"
+          ! grep -nE 'of=/dev/|mkfs.*ESP|mkfs.*cache' "$S"
+
+      - name: Test against fake ESP + create + preserve + idempotent
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          S="$PWD/recovery-esp-loader/add-loader-conf.sh"
+          T="$RUNNER_TEMP/fake-esp-loader"
+          ESP="$T/ESP"
+          SHARED="$T/shared"
+
+          rm -rf "$T"
+          mkdir -p "$ESP/EFI/BOOT" "$ESP/dtbs/qcom" "$ESP/loader/entries" "$SHARED"
+
+          printf 'BOOTAA64' > "$ESP/EFI/BOOT/BOOTAA64.EFI"
+          printf 'kernel' > "$ESP/vmlinuz.efi"
+          printf 'initramfs' > "$ESP/initramfs.cpio.gz"
+          printf 'dtb' > "$ESP/dtbs/qcom/sm7150-xiaomi-sweet.dtb"
+          cat > "$ESP/loader/entries/ubuntu.conf" <<'EOF'
+          title Ubuntu Touch
+          linux /vmlinuz.efi
+          initrd /initramfs.cpio.gz
+          devicetree /dtbs/qcom/sm7150-xiaomi-sweet.dtb
+          options root=LABEL=UTROOT rootfstype=ext4 rootwait
+          EOF
+
+          # `mountpoint` in GitHub runner returns false for plain dir; explicitly pass mountpoint
+          # only if mounted. Test script uses `mountpoint -q`; use an isolated wrapper.
+          TEST_BIN="$T/bin"
+          mkdir -p "$TEST_BIN"
+          printf '#!/bin/sh\nexit 0\n' > "$TEST_BIN/mountpoint"
+          printf '#!/bin/sh\nexit 0\n' > "$TEST_BIN/sync"
+          chmod +x "$TEST_BIN/mountpoint" "$TEST_BIN/sync"
+
+          PATH="$TEST_BIN:$PATH" ESP_MOUNT="$ESP" UTROOT_DIAGNOSTIC_SHARED="$SHARED" sh "$S"
+          test -f "$ESP/loader/loader.conf"
+          grep -q '^default ubuntu$' "$ESP/loader/loader.conf"
+          grep -q '^timeout 3$' "$ESP/loader/loader.conf"
+
+          # Preserve existing timeout + unrelated key; don't overwrite default.
+          printf 'default ubuntu\ntimeout 5\nextra key\n' > "$ESP/loader/loader.conf"
+          PATH="$TEST_BIN:$PATH" ESP_MOUNT="$ESP" UTROOT_DIAGNOSTIC_SHARED="$SHARED" sh "$S"
+          grep -q '^timeout 5$' "$ESP/loader/loader.conf"
+          grep -q '^extra key$' "$ESP/loader/loader.conf"
+          test "$(grep -c '^default ' "$ESP/loader/loader.conf")" -eq 1
+          test "$(grep -c '^timeout ' "$ESP/loader/loader.conf")" -eq 1
+
+          find "$SHARED" -name loader.conf -path '*utroot-esp-add-loader-conf-backup*' -type f | grep .
+
+      - name: Upload ESP add loader conf recovery artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: utroot-esp-add-loader-conf
+          path: utroot-esp-add-loader-conf.zip
+          if-no-files-found: error
+          retention-days: 30

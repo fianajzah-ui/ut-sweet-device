@@ -1,0 +1,43 @@
+#!/sbin/sh
+# OrangeFox recovery: add only /loader/loader.conf to ESP; backup first; no format/repartition.
+set -eu
+
+OUTFD=${2:-1}
+ZIPFILE=${3:-}
+[ -n "$ZIPFILE" ] || { echo "ZIPFILE tidak diberikan" >&2; exit 1; }
+[ -f "$ZIPFILE" ] || { echo "ZIPFILE tidak ada: $ZIPFILE" >&2; exit 1; }
+
+WORK=${RECOVERY_TMP:-/tmp}/utroot-esp-add-loader-conf-work
+mkdir -p "$WORK"
+rm -rf "$WORK"
+mkdir -p "$WORK"
+
+ZIP_DIR=
+case "$ZIPFILE" in
+    */*) ZIP_DIR=${ZIPFILE%/*} ;;
+esac
+
+if [ -n "${UTROOT_DIAGNOSTIC_SHARED:-}" ]; then
+    :
+elif [ -n "$ZIP_DIR" ] && [ -d "$ZIP_DIR" ]; then
+    UTROOT_DIAGNOSTIC_SHARED=$ZIP_DIR
+elif [ -d /sdcard1/Documents ]; then
+    UTROOT_DIAGNOSTIC_SHARED=/sdcard1/Documents
+elif [ -d /sdcard/Documents ]; then
+    UTROOT_DIAGNOSTIC_SHARED=/sdcard/Documents
+elif [ -d /sdcard1 ]; then
+    UTROOT_DIAGNOSTIC_SHARED=/sdcard1
+elif [ -d /sdcard ]; then
+    UTROOT_DIAGNOSTIC_SHARED=/sdcard
+fi
+if [ -n "${UTROOT_DIAGNOSTIC_SHARED:-}" ]; then export UTROOT_DIAGNOSTIC_SHARED; fi
+
+echo "Source ZIP directory: ${ZIP_DIR:-unknown}"
+echo "Output/backup root: ${UTROOT_DIAGNOSTIC_SHARED:-automatic}"
+echo "ESP_DEV=${ESP_DEV:-/dev/block/by-name/cache}"
+echo "ESP_MOUNT=${ESP_MOUNT:-auto}"
+echo "To force ESP_MOUNT, recovery shell + sh script is required."
+
+unzip -o -q "$ZIPFILE" add-loader-conf.sh -d "$WORK"
+chmod +x "$WORK/add-loader-conf.sh" 2>/dev/null || true
+sh "$WORK/add-loader-conf.sh"

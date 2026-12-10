@@ -1,0 +1,1 @@
+# Custom OrangeFox ESP diagnostic fix; only adds /loader/loader.conf; no format/repartition/rootfs change.
