@@ -1,5 +1,5 @@
 #!/sbin/sh
-# OrangeFox recovery v3. Known-working diagnostic style + verbose error tracing.
+# OrangeFox recovery v4. Known-working diagnostic style + verbose error tracing.
 set -ex
 
 OUTFD=${2:-1}
@@ -7,7 +7,7 @@ ZIPFILE=${3:-}
 [ -n "$ZIPFILE" ] || { echo "ZIPFILE tidak diberikan" >&2; exit 1; }
 [ -f "$ZIPFILE" ] || { echo "ZIPFILE tidak ada: $ZIPFILE" >&2; exit 1; }
 
-WORK=${RECOVERY_TMP:-/tmp}/utroot-esp-add-loader-conf-v2-work
+WORK=${RECOVERY_TMP:-/tmp}/utroot-esp-add-loader-conf-v4-work
 if ! mkdir -p "$WORK"; then
     echo "ERROR cannot create WORK=$WORK"
     exit 1
@@ -25,7 +25,7 @@ elif [ -d /sdcard ]; then
 else
     SHARED=/tmp
 fi
-LOG="$SHARED/utroot-esp-add-loader-conf-v2.log"
+LOG="$SHARED/utroot-esp-add-loader-conf-v4.log"
 mkdir -p "$SHARED" 2>/dev/null || true
 : > "$LOG" 2>/dev/null || true
 
@@ -36,7 +36,7 @@ say() {
 
 trap 'rc=$?; say "ERROR rc=$rc"; exit $rc' EXIT
 
-say "=== V3 UPDATE-BINARY BEGIN ==="
+say "=== V4 UPDATE-BINARY BEGIN ==="
 say "ZIPFILE=$ZIPFILE"
 say "WORK=$WORK"
 say "LOG=$LOG"
@@ -81,6 +81,6 @@ else
     fi
 fi
 
-say "=== V3 UPDATE-BINARY DONE ==="
+say "=== V4 UPDATE-BINARY DONE ==="
 trap - EXIT
 exit 0
