@@ -1,0 +1,74 @@
+name: Build UTROOT clean diagnostic recovery
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install packaging tools
+        run: sudo apt-get update && sudo apt-get install -y zip unzip
+
+      - name: Build targeted diagnostic recovery ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PKG="$RUNNER_TEMP/utroot-diagnostic-recovery-clean-package"
+          OUT="$GITHUB_WORKSPACE/utroot-diagnostic-recovery-clean.zip"
+          SRC="$GITHUB_WORKSPACE/recovery-diagnostic-clean"
+
+          rm -rf "$PKG"
+          mkdir -p "$PKG/META-INF/com/google/android"
+
+          cp "$SRC/diagnose-utroot-clean.sh" "$PKG/diagnose-utroot-clean.sh"
+          cp "$SRC/META-INF/com/google/android/update-binary" \
+             "$PKG/META-INF/com/google/android/update-binary"
+          cp "$SRC/META-INF/com/google/android/updater-script" \
+             "$PKG/META-INF/com/google/android/updater-script"
+
+          chmod +x "$PKG/META-INF/com/google/android/update-binary"
+          chmod +x "$PKG/diagnose-utroot-clean.sh" 2>/dev/null || true
+
+          rm -f "$OUT"
+          (cd "$PKG" && zip -r "$OUT" .)
+
+      - name: Verify package + shell syntax + targeted output contract
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ZIP="$GITHUB_WORKSPACE/utroot-diagnostic-recovery-clean.zip"
+          TMP="$RUNNER_TEMP/verify-clean-diagnostic"
+          rm -rf "$TMP"
+          mkdir -p "$TMP"
+
+          unzip -t "$ZIP"
+
+          unzip -p "$ZIP" diagnose-utroot-clean.sh > "$TMP/diagnose-utroot-clean.sh"
+          unzip -p "$ZIP" META-INF/com/google/android/update-binary > "$TMP/update-binary"
+          sh -n "$TMP/diagnose-utroot-clean.sh"
+          sh -n "$TMP/update-binary"
+
+          SCRIPT="$TMP/diagnose-utroot-clean.sh"
+          grep -q 'ORIGINAL_SEAT0_GREETER_NOT_COPIED=1' "$SCRIPT"
+          grep -q 'LD_DEBUG_LINE=' "$SCRIPT"
+          grep -q 'save_head_tail' "$SCRIPT"
+          ! grep -nE 'tar -czf.*var-log|tar -czf.*-C "\$ROOT" var/log|tar -czf.*-C .*var/log' "$SCRIPT"
+
+      - name: Upload targeted diagnostic recovery artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: utroot-diagnostic-recovery-clean
+          path: utroot-diagnostic-recovery-clean.zip
+          if-no-files-found: error
+          retention-days: 30

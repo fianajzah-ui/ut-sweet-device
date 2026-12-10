@@ -1,0 +1,52 @@
+#!/sbin/sh
+# OrangeFox recovery diagnostic ZIP. Read-only terhadap UTROOT; output targeted logs only.
+set -eu
+
+OUTFD=${2:-1}
+ZIPFILE=${3:-}
+[ -n "$ZIPFILE" ] || { echo "ZIPFILE tidak diberikan" >&2; exit 1; }
+[ -f "$ZIPFILE" ] || { echo "ZIPFILE tidak ada: $ZIPFILE" >&2; exit 1; }
+
+WORK=${RECOVERY_TMP:-/tmp}/utroot-diagnostic-clean-work
+mkdir -p "$WORK"
+rm -rf "$WORK"
+mkdir -p "$WORK"
+
+echo "Diagnostic UTROOT read-only, output terfilter..."
+unzip -o -q "$ZIPFILE" diagnose-utroot-clean.sh -d "$WORK"
+chmod +x "$WORK/diagnose-utroot-clean.sh" 2>/dev/null || true
+sh "$WORK/diagnose-utroot-clean.sh"
+
+if [ -d /sdcard1 ]; then SHARED=/sdcard1; elif [ -d /sdcard ]; then SHARED=/sdcard; else SHARED=/tmp; fi
+REPORT="$SHARED/utroot-diagnostic-clean-report.txt"
+OUT_DIR="$SHARED/utroot-diagnostic-clean"
+if [ -f "$REPORT" ]; then
+    echo
+    echo "===== UTROOT CLEAN DIAGNOSTIC SUMMARY START ====="
+
+    echo "--- section headers ---"
+    grep '^=====' "$REPORT" 2>/dev/null | head -n 100 || true
+
+    echo "--- instrumentation / patch check ---"
+    grep -Ei 'LD_DEBUG_ALL|LD_DEBUG_VERBOSE|optional_static_tls|LD_PRELOAD|libtls-padding|BACKUP.*lddebug|BACKUP.*a615' "$REPORT" 2>/dev/null | head -n 100 || true
+
+    echo "--- first fatal / relevant error ---"
+    grep -aEi 'SIGSEGV|terminated with signal 11|signal 11|cannot allocate memory in static TLS block|Failed to load hybris linker|Failed to set the current VT mode|failed to start a greeter|Greeter.*failed|Unable|Cannot|ERROR.*failed' "$REPORT" 2>/dev/null \
+        | grep -a -vE '^[[:space:]]*[0-9]+:[[:space:]]*' \
+        | head -n 120 || true
+
+    echo "--- kernel / display relevant ---"
+    grep -aEi 'a615|a630|GMU|SQE|zap|gpu hw init|EINVAL|ENOENT|ENXIO|DSI|panel|KMS|DRM|MESA|fd_pipe_new2' "$REPORT" 2>/dev/null \
+        | grep -a -vE '^[[:space:]]*[0-9]+:[[:space:]]*' \
+        | head -n 120 || true
+
+    echo "--- runtime / identity ---"
+    grep -Ei 'UTROOT_DEV=|ROOT_MOUNT=|Using existing UTROOT|Filesystem volume name|device_label=|sbin/init|graphical.target|multi-user.target|default.target=|LD_DEBUG_ALL|libtls-padding' "$REPORT" 2>/dev/null | head -n 100 || true
+
+    echo "Full targeted report: $REPORT"
+    echo "Targeted logs: $OUT_DIR/targeted-logs.tar.gz"
+    echo "Full var-log and huge LD_DEBUG seat0-greeter are intentionally NOT copied."
+    echo "===== UTROOT CLEAN DIAGNOSTIC SUMMARY END ====="
+else
+    echo "Diagnostic report tidak ditemukan di $REPORT"
+fi
