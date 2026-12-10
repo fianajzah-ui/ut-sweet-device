@@ -2,7 +2,20 @@
 # Targeted read-only UTROOT diagnostic. Never formats, flashes, remounts rw, or changes services.
 set +u
 
-if [ -d /sdcard1 ]; then SHARED=/sdcard1; elif [ -d /sdcard ]; then SHARED=/sdcard; else SHARED=/tmp; fi
+# Output location is injected by update-binary from the source ZIP directory when available.
+# Do not silently prefer internal shared storage; explicit override wins, then source ZIP dir,
+# then conventional recovery shared storage. SHARED can also be supplied by the caller.
+if [ -n "${UTROOT_DIAGNOSTIC_SHARED:-}" ]; then
+    SHARED=$UTROOT_DIAGNOSTIC_SHARED
+elif [ -n "${SHARED:-}" ]; then
+    SHARED=$SHARED
+elif [ -d /sdcard1 ]; then
+    SHARED=/sdcard1
+elif [ -d /sdcard ]; then
+    SHARED=/sdcard
+else
+    SHARED=/tmp
+fi
 OUT_DIR="$SHARED/utroot-diagnostic-clean"
 OUT="$SHARED/utroot-diagnostic-clean-report.txt"
 FILTERED="$OUT_DIR/filtered"
