@@ -1,0 +1,167 @@
+# UTROOT Homescreen Touch Diagnosis — Progress Record
+
+Tanggal catatan: 2026-12-12 (host). Device/recovery clock di log sering berbeda
+(2024-04-20 di journal device, 2026-12-08/09 di recovery repo runs), jadi urutan
+dijaga lewat nama run dan checksum, bukan jam dinding saja.
+
+## Konteks device
+
+- Xiaomi `sweet`, Ubuntu Touch pada `UTROOT` (`sda34`, `LABEL=UTROOT`, ext4,
+  `/sbin/init`, Ubuntu 24.04).
+- U-Boot `cache` = `sda31` raw FAT32 ESP `esp-4096-lomiri.img`,
+  `SHA256=d30948eaf495b8934888b64f87e24e74e9df2ce4d7d6da80d9508211c2d5197d`.
+- `q.so` original terverifikasi/restored:
+  `SHA256=c927a57463c97a0175436e41fccd0a1488fbe2b479e4ba3c0f700c417050a533`.
+- Tidak ada PC; semua flashing lewat OrangeFox recovery + OTG/micro-SD.
+  Output project di OTG: `/storage/1234-5678/UTROOT-Sweet`.
+- Semua artifact dibangun lewat GitHub Actions di repo test
+  `fianajzah-ui/utroot-diagnostic-clean-test` (per-branch per-artifact), tidak
+  pernah di-merge ke repo original. Checkout original
+  (`ut-sweet-device`) tidak disentuh sesi ini.
+
+## Pencapaian yang sudah terbukti di device
+
+1. **Homescreen Lomiri tercapai** dengan cursor mouse bisa bergerak; Wizard
+   touchscreen bekerja sampai `finishedPage`.
+2. **Touchscreen sehat di lapisan input**: `Goodix GTX8 Capacitive
+   TouchScreen` di `/dev/input/event2` terdaftar di setiap boot; kalibrasi/
+   pemetaan koordinat benar — terbukti cursor mouse "keluar" tepat dari titik
+   sentuh terakhir (mouse relatif melanjutkan dari posisi absolut terakhir
+   yang ditetapkan touch).
+3. **`SwipeArea` launcher siap**: log
+   `[UTROOT-TOUCH] launcherSwipe ready available=true width=42 height=2337`
+   muncul di boot-boot instrumentasi.
+4. **Mouse path terpisah terpetakan sebagian**: klik kiri sendiri tidak sampai
+   ke `DNDArea` sebagai press; klik kiri saat kanan ditahan tercatat
+   `button=1 buttons=3` lalu launch terjadi, sesudah itu app bisa langsung
+   berhenti/black (`lomiri-system-settings`, `morph-browser`). Ini belum
+   selesai dan terpisah dari masalah gesture touch.
+
+## Masalah utama yang masih terbuka
+
+- **Gesture tepi kiri homescreen tidak pernah tercatat** di `SwipeArea`:
+  di semua capture valid, `launcherSwipe distance=0`, `stageGesture=0`,
+  press launcher dari touch = 0, padahal Wizard selesai dan touchscreen
+  terdaftar benar. Icon launcher memang default tersembunyi; panel hanya
+  terbuka lewat swipe tepi kiri.
+- App yang di-launch (via mouse) bisa langsung stop/black; keyboard/
+  `maliit-server` runtime belum terbukti sehat (pernah ada restart-loop lama
+  karena predictor DB). Belum ada patch rendering/GPU yang terverifikasi.
+
+## Evolusi diagnostic dan pelajaran capture
+
+| Versi | Kelemahan capture yang terbukti |
+|---|---|
+| Homescreen diagnostic | hanya 300 baris terakhir journal |
+| Launcher click diagnostic v2 | `journalctl -b -1` + `head -n 5000`; kadang total hanya 1 baris (run2337, run7194) |
+| v3 | gabung semua boot tapi `head -n 5000` — segmen yang benar bisa terpotong |
+| v4 | gabung semua file journal tapi `tail -n 5000` mengikuti urutan glob yang salah; segmen terbaru terlewat (run3099) |
+| v5 | semua file journal persisten urut mtime lama→baru, baris UTROOT lengkap tanpa head/tail. Caveat: glob `*.journal` tidak membaca file arsip `*.journal~`; capture per-boot (`--directory`) yang melengkapinya |
+| v6 | sama dengan v5 + pola `UTROOT-STATE`. Capture per-boot `-1/-2/-3` di chroot recovery masih bisa kosong; all-files adalah jalur bukti yang andal |
+
+Aturan yang dipakai sekarang: fokus analisis pada 5 boot terbaru
+(`journal-list-boots` tail + segmen terakhir all-files), bukan membedah semua
+log lama.
+
+## Patch yang sudah terpasang/terverifikasi (artifact di OTG `UTROOT-Sweet`)
+
+| Artifact | SHA256 (prefix) | Status di device |
+|---|---|---|
+| `utroot-launcher-delegate-width-guard.zip` | `73a8e8e0…` | diterapkan; guard `width: parent ? …` |
+| `utroot-launcher-click-fix.zip` | `453d9942…` | diterapkan (`PATCHED`) |
+| `utroot-launcher-click-fix-v2.zip` | `f961dae4…` | diterapkan (`PATCHED`) |
+| `utroot-launcher-click-log-v3.zip` | `655b8f34…` | diterapkan; `LauncherPanel.qml` terpasang size 47133, sha `0bec4d98…` |
+| `utroot-touch-log-v1.zip` | `c9074a2a…` | diterapkan; `Launcher.qml` size 21729 sha `bbb49349…`, `Shell.qml` size 40130 sha `7e6c9408…` (backup original di `touch-log-run-1796732114/backup`) |
+| `utroot-shell-state-log-v1.zip` | `0bba1c79…` | **BUG**: handler `onActiveChanged` duplikat di Wizard → Lomiri irrecoverable error (`Shell.qml:838 Property value set multiple times`). Jangan dipakai |
+| `utroot-shell-state-log-v2.zip` | `1be8f361…` | perbaikan v1: duplikat dihapus, log dipindah ke dalam handler Wizard yang sudah ada. Di device: run `shell-state-log-run-1796739964` = `PATCHED`, Shell terpasang size 41704 sha `2e967538…` |
+| `utroot-launcher-click-diagnostic-v6.zip` | `6165677c…` | diagnostic capture UTROOT-STATE |
+| `utroot-touch-probe-v1.zip` | `85964853…` | probe pemisah delivery-vs-registration (lihat bagian Probe v1 di bawah); dibangun CI run `48991956261`, menunggu satu boot untuk dibaca |
+
+Pelajaran dari bug v1 (wajib untuk patch QML berikutnya): sebelum CI,
+validasi di file asli device bahwa handler yang akan disisipkan belum ada di
+objek yang sama, dan hitung handler sejenis (`onActiveChanged:` harus tepat
+1 di Wizard). Test lokal dengan file Shell/Launcher asli sekarang jadi
+langkah wajib, bukan hanya fake shapes di workflow.
+
+## Temuan state boot terbaru (diagnostic v6 run-1796740672)
+
+Boot dengan state-log v2 (lomiri pid1833, clock device 15:43–15:47):
+
+```text
+inputMethod visible=false enabled=true z=11 hasSurface=false
+tutorial pausedChanged paused=true running=false delayed=false launcherEnabled=true
+wizard active=true launcherAvailable=true tutorialRunning=false waitingOnGreeter=false
+shell hasTouchscreen=true hasMouse=true hasKeyboard=true
+launcherSwipe ready available=true width=42 height=2337
+Wizard ... finishedPage (kernel 188s)
+distance/pressed setelah finishedPage: tetap 0
+```
+
+Yang **tidak** berubah sepanjang boot itu:
+
+- Tidak ada baris perubahan `launcher available=` → `available` tetap `true`.
+- Tidak ada baris perubahan `dragArea enabled=` → tetap `true`.
+- Tidak ada baris `waitingOnGreeter=` → tetap `false`.
+- Tidak ada `tutorial running=` → tutorial tidak pernah jalan
+  (`paused=true` terus karena `wizard.active` tetap `true` di sesi itu;
+  tidak ada baris `wizard active=false` setelah `finishedPage`).
+- `inputmethod visible` tidak pernah berubah → OSK surface tidak tampil dan
+  bukan penyebab konsumsi touch di boot ini.
+
+Kesimpulan saat ini: **semua gate di lapisan QML terbuka**, namun
+`SwipeArea` tetap tidak menerima distance. Titik putus berada di bawah
+lapisan state QML, antara posisi pointer Mir dan pengiriman gesture ke
+`SwipeArea` (TouchRegistry / surface delivery). Petunjuk sekunder dari log
+lama: `Panel.qml:102 focusedPersistentSurfaceId of null` di 32 boot unik
+(~53 detik, start-up); 341 frame `goodix-gtx8 touch data checksum error` di
+journal gabungan lama (driver kernel membuang sebagian paket — efeknya tidak
+khusus homescreen, Wizard tetap jalan). Bukan tersangka utama:
+`OrientedShell:310 Unable to assign [undefined] to bool` adalah untuk
+`supportsMultiColorLed`, bukan hitungan touchscreen.
+
+## Probe v1 — memisahkan delivery dari registrasi (dibangun, menunggu satu boot)
+
+Pertanyaan yang tersisa persis satu: sentuhan tepi kiri berhenti di
+lapisan mana?
+
+```text
+jari → Goodix → kernel/evdev → posisi pointer Mir → (A) scene QML shell
+     → (B) registrasi TouchRegistry pada SwipeArea (C++) → (C) logic drag Launcher.qml
+```
+
+Yang sudah terbukti sehat: semua sebelum (A), Wizard, dan semua gate
+state di (C). Probe v1 (`utroot-touch-probe-v1.zip`) hanya menambah
+logging di `Launcher.qml` (file original di-backup dulu ke
+`touch-probe-run-<id>/backup/`):
+
+1. **`leftProbe`** — MouseArea polos selebar `dragAreaWidth` di tepi kiri,
+   dideklarasikan **di bawah** SwipeArea. Hanya aktif saat launcher
+   tersembunyi (`root.state == ""`), jadi icon yang terlihat tidak pernah
+   terhalang probe. Mencatat `ready` (self-check), `pressed`, `moved`,
+   `released`.
+2. **`dragArea draggingChanged`** — satu baris log di dalam handler
+   `onDraggingChanged` dragArea yang **sudah ada** (dicari dari
+   `id: dragArea` ke depan, karena file yang sama punya handler sejenis
+   lebih awal di objek lain). Patch memverifikasi jumlah handler tidak
+   berubah sebelum memasang.
+
+Semua baris probe memakai prefix `[UTROOT-TOUCH]`, jadi diagnostic v6
+yang sudah ada langsung menangkapnya tanpa versi diagnostic baru.
+
+### Cara membaca hasilnya (satu boot ke homescreen, tanpa swipe berulang)
+
+| Yang terlihat di journal | Artinya | Putus di |
+|---|---|---|
+| `probe leftProbe ready` **tidak ada** | probe gagal load — salah alat, jangan disimpulkan | alat diagnosis |
+| `leftProbe pressed/moved` ada, `draggingChanged` + `distance` tidak ada | touch sampai ke scene QML, SwipeArea tidak menerima | (B) registrasi TouchRegistry/SwipeArea |
+| tidak ada `leftProbe pressed` sama sekali (ready ada) | touch tidak sampai ke scene QML shell di tepi kiri | (A) surface delivery/fokus Mir |
+| `draggingChanged`/`distance` muncul | SwipeArea bekerja; masalah di logic sesudahnya | (C) logic drag/state |
+
+Urutan pakai: flash probe (`PATCHED`) → boot UT, selesaikan Wizard sampai
+homescreen, diamkan ~20 detik → shutdown bersih → flash diagnostic v6 →
+baca baris `[UTROOT-TOUCH] probe …`.
+
+Belum diselesaikan (jangan diklaim): gesture homescreen bisa dipakai,
+klik kiri mouse normal, app yang tidak langsung black, keyboard/maliit
+runtime sehat, dan frame time konsisten ringan (masih ada sampel
+486–566 ms di beberapa boot).

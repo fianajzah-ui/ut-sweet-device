@@ -34,3 +34,6 @@ Stock `images/boot.img` `VERIFIED`; `vbmeta` `SHA256_RSA2048` `VERIFIED`; `vbmet
 
 ## First Boot (not performed)
 **not started; no `fastboot boot`,no `fastboot flash`,no reboot.** Experimental method still needs **image compatibility proof, recovery readiness, AVB evaluation, explicit user approval.** `boot-current` not baseline; stock `images/boot.img` reference; no AVB bypass; no `pmOS_root`.
+
+## UTROOT homescreen touch diagnosis (device-verified progress)
+See `docs/UTROOT-HOMESCREEN-TOUCH-PROGRESS.md`: homescreen reached, Wizard touch OK, touchscreen/cursor position path healthy, homescreen edge-gesture break localized below QML gates (Mir/TouchRegistry → `SwipeArea`), shell-state-log v1 bug + v2 repair, diagnostic v5/v6 capture lessons, touch probe v1 design + reading guide. Runtime app/keyboard health still `UNPROVEN`.
