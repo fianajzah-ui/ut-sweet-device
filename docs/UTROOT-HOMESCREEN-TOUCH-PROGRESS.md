@@ -89,6 +89,7 @@ log lama.
 | `utroot-app-render-fix-v1.zip` | `8357e673…` | fix render langsung dari bukti v8: Morph `--disable-gpu` di desktop file + override service maliit-server `QT_QUICK_BACKEND=software`/`LIBGL_ALWAYS_SOFTWARE=1`; modul ini juga mencatat semua kemunculan `BrightnessItem` di QML settings untuk fix Settings berikutnya (Settings tidak dipatch di modul ini); CI run `49071970755`; di OTG di `modules/`. Di device: terpasang benar tetapi perilaku tidak berubah (keyboard tap tetap hitam, browser tetap hitam, Settings tetap abort) |
 | `utroot-app-software-fix-v1.zip` | `1c44a77f…` | software rendering sesi untuk semua app QtQuick via `~/.config/environment.d/10-software-render.conf` + guard `BrightnessItem` di QML Settings (hanya bila satu instansiasi sederhana tanpa referensi id; file lain dicatat `SKIP`); CI run `49073843517`; di OTG di `modules/`. Di device: regresi teramati (app di stage/spread samping tidak muncul sesudah digeser, sentuh + slide atas tetap normal); pencarian BrightnessItem di direktori yang dicari tidak menemukan apa pun |
 | `utroot-app-software-revert-v1.zip` | `0c080b85…` | revert environment.d software-render sesi saja (file di-backup ke run `logs/` lalu dihapus); flag Morph dan override maliit dari app-render-fix tidak disentuh; CI run `49074600231`; di OTG di `modules/` |
+| `utroot-keyboard-recover-fix-v1.zip` | `4910f445…` | fix langsung dari pola terbaru: Timer Shell mendaur ulang surface input (`enabled` off/on sekali) bila keyboard tampil hitam di drawer (kondisi `inputMethod.visible && launcher.state=="drawer"` selama ~1.5s), plus pencarian `BrightnessItem` di seluruh `/usr/share`+`/usr/lib` QML dengan guard transform aman (hanya satu instansiasi tanpa referensi id); CI run `49076135125`; di OTG di `modules/` |
 | `utroot-launcher-click-diagnostic-v9.zip` | `748ef469…` | diagnostic v8 + ekor journal penuh boot terakhir (tanpa filter, 800–1000 baris terakhir per boot + kernel) dan state file airplane/rfkill/ofono/NetworkManager untuk kasus restart loop sesudah airplane mode; CI run `49061407324`; di OTG di `modules/`, output run di `logs/` |
 | `utroot-unairplane-fix-v1.zip` | `813d2484…` | matikan lagi state airplane mode dari recovery: rfkill files → `0`, NetworkManager `Networking/Wireless/WWANEnabled=true`, ofono+bluetooth `Powered=true`/`Online=true` (hanya key yang sudah ada), backup state asli di run `logs/`; CI run `49061756197` |
 
@@ -304,11 +305,13 @@ dari recovery tanpa perlu masuk UT.
 Sesudah home fix di device, keyboard virtual muncul untuk pertama
 kali (layout alfabetis fallback, bukan qwerty), tetapi menyentuh
 tombolnya membuat layar hitam; browser termuat lalu hitam; Settings
-juga hitam dan tidak keluar sendiri. Klarifikasi urutan dari
-pengguna: keyboard dibuka pertama kali dari pencarian launcher
-(belum ada app terbuka), satu ketukan membuatnya hitam, dan slide
-dari tepi kanan memulihkan homescreen — jadi hitamnya adalah
-transisi surface input itu sendiri, bukan app di belakangnya.
+juga hitam dan tidak keluar sendiri. Klarifikasi urutan terbaru
+dari pengguna: keyboard dibuka pertama kali dari pencarian launcher
+(belum ada app terbuka) dan **langsung hitam begitu tampil**;
+slide dari tepi kanan maupun dari atas sama-sama membatalkannya
+dan memulihkan homescreen — jadi hitamnya adalah presentasi
+surface input itu sendiri sejak frame pertama, bukan app di
+belakangnya dan bukan akibat ketukan.
 Symlink EGL terbukti bukan penyebab (sudah ada sejak awal, patch
 `created=0`); app-render-fix memakai software rendering sebagai
 percobaan langsung berikutnya. Di device app-render-fix terpasang
