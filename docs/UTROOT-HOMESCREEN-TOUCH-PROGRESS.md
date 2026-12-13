@@ -76,7 +76,9 @@ log lama.
 | `utroot-shell-state-log-v2.zip` | `1be8f361…` | perbaikan v1: duplikat dihapus, log dipindah ke dalam handler Wizard yang sudah ada. Di device: run `shell-state-log-run-1796739964` = `PATCHED`, Shell terpasang size 41704 sha `2e967538…` |
 | `utroot-launcher-click-diagnostic-v6.zip` | `6165677c…` | diagnostic capture UTROOT-STATE |
 | `utroot-touch-probe-v1.zip` | `85964853…` | probe pemisah delivery-vs-registration (lihat bagian Probe di bawah); boot pertama (v6 run-1796740672): `leftProbe ready` ada, `pressed` nihil — enabled probe di homescreen belum terbukti |
-| `utroot-touch-probe-v2.zip` | `14cd7c0d…` | tambahan atas v1: log `enabledChanged` probe + log `stateChanged` di dalam handler root yang sudah ada; CI run `49044140698` |
+| `utroot-touch-probe-v2.zip` | `14cd7c0d…` | tambahan atas v1: log `enabledChanged` probe + log `stateChanged` di dalam handler root yang sudah ada; CI run `49044140698`. Boot v2: probe terbukti `enabled=true`/`state=""`, `pressed` tetap nihil — putus di titik A (sebelum scene QML) |
+| `utroot-touch-surface-probe-v1.zip` | `5b139c63…` | probe fokus surface di Shell.qml (snapshot fokus + visibilitas Wizard/Tutorial/notifications); CI run `49045866984`; di OTG kini di `modules/` |
+| `utroot-launcher-click-diagnostic-v7.zip` | `326c934e…` | diagnostic v6 + output run ke folder `logs/` + hitungan `surfaceProbe`; CI run `49046144070`; di OTG kini di `modules/` |
 
 Pelajaran dari bug v1 (wajib untuk patch QML berikutnya): sebelum CI,
 validasi di file asli device bahwa handler yang akan disisipkan belum ada di
@@ -176,6 +178,26 @@ probe terbukti `enabled=true` dengan `state=""` di homescreen tetapi
 Urutan pakai: flash probe (`PATCHED`) → boot UT, selesaikan Wizard sampai
 homescreen, diamkan ~20 detik → shutdown bersih → flash diagnostic v6 →
 baca baris `[UTROOT-TOUCH] probe …`.
+
+### Hasil boot probe v2 dan probe surface
+
+Boot probe v2 (diagnostic v6 run-1796773156) mengunci titik A: probe
+terbukti `enabled=true` dengan `state=""` di homescreen (baris
+`enabledChanged` + `stateChanged`), Wizard selesai (`finishedPage`),
+tetapi `pressed/moved/released`, `draggingChanged`, dan `distance`
+tetap nihil. Overlay Tutorial sudah dicek dari source: tidak punya
+MouseArea pemblokir dan loader-nya hidden saat `paused`.
+
+Probe surface v1 (`utroot-touch-surface-probe-v1`) melanjutkan satu
+lapis lagi di Shell.qml: snapshot fokus
+(`topLevelSurfaceList.focusedWindow.surface.persistentId` +
+`panelState.focusedPersistentSurfaceId`) di dalam
+`Component.onCompleted` yang sudah ada, plus handler perubahan
+visibilitas Wizard, aktivitas Tutorial, dan `useModal` Notifications.
+Diagnostic v7 adalah v6 dengan output run diarahkan ke folder `logs/`
+dan hitungan `surfaceProbe` eksplisit. Konvensi folder OTG sejak
+build ini: ZIP modul di `modules/`, output run di `logs/` (file lama
+di root tidak dipindah agar path historis tetap valid).
 
 Belum diselesaikan (jangan diklaim): gesture homescreen bisa dipakai,
 klik kiri mouse normal, app yang tidak langsung black, keyboard/maliit
