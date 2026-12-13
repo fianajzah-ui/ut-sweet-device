@@ -84,7 +84,8 @@ log lama.
 | `utroot-wizard-marker-fix-v1.zip` | `776e2132…` | akar masalah: `System.wizardEnabled` berbasis file `~/.config/lomiri/wizard-has-run` (isi harus sama persis dengan `/usr/share/click/frameworks/current`); modul ini membuat marker itu dari recovery dengan isi framework asli + kepemilikan phablet; CI run `49053719160`; di OTG di `modules/`. Di device terbukti bekerja: Wizard tidak muncul lagi dan sentuhan homescreen masuk |
 | `utroot-no-lock-fix-v1.zip` | `047efc35…` | bypass lockscreen khusus device test pemilik: satu binding `forcedUnlock: true` di integrated greeter Shell.qml (sebelumnya `wizard.active \|\| mode==="full-shell"`); tanpa passcode yang pernah disetel dan OSK yang tidak pernah muncul, boot langsung ke homescreen; reversible dari backup Shell.qml di run-nya; CI run `49055823487`; di OTG di `modules/`. Di device terbukti: sentuh homescreen bekerja (`launcherSwipe distance` ratusan baris, panel terseret terbuka) |
 | `utroot-launcher-click-diagnostic-v8.zip` | `b803e696…` | diagnostic khusus crash app: file `journal-all-files.appcrash-filtered.txt` (stderr settings/morph/maliit, AppArmor DENIED, segfault, EGL/dlopen, permission home) + seksi rootfs checks (kepemilikan home/.cache/.presage, libEGL/GLES, profil apparmor, desktop files); CI run `49057639880`; di OTG di `modules/`, output run di `logs/` |
-| `utroot-home-fix-v1.zip` | `820502ea…` | perbaikan kepemilikan `/home/phablet` (`chown -R` ke phablet dari passwd rootfs) + pembuatan dir data yang hilang (`.cache`, `.presage`, `.local/share/{maliit,lomiri,folks,morph-browser}`, `.cache/fontconfig`); mode file tidak diubah; CI run `49059503377`; di OTG di `modules/` |
+| `utroot-home-fix-v1.zip` | `820502ea…` | perbaikan kepemilikan `/home/phablet` (`chown -R` ke phablet dari passwd rootfs) + pembuatan dir data yang hilang (`.cache`, `.presage`, `.local/share/{maliit,lomiri,folks,morph-browser}`, `.cache/fontconfig`); mode file tidak diubah; CI run `49059503377`; di OTG di `modules/`. Di device terbukti bekerja: keyboard virtual akhirnya muncul, browser/settings tidak langsung mati — tetapi surface app menjadi hitam |
+| `utroot-egl-link-fix-v1.zip` | `181ce7d4…` | kandidat penyebab surface hitam: client Mir/QPA semua app mencatat `dlopen failed: libEGL.so/libGLESv2.so not found`; modul ini mencatat isi lib dir rootfs ke run log lalu membuat symlink nama tak berversi ke `.so.1` yang ada (tanpa menimpa apa pun) + mencoba ldconfig di chroot; CI run `49069848178`; di OTG di `modules/` |
 | `utroot-launcher-click-diagnostic-v9.zip` | `748ef469…` | diagnostic v8 + ekor journal penuh boot terakhir (tanpa filter, 800–1000 baris terakhir per boot + kernel) dan state file airplane/rfkill/ofono/NetworkManager untuk kasus restart loop sesudah airplane mode; CI run `49061407324`; di OTG di `modules/`, output run di `logs/` |
 | `utroot-unairplane-fix-v1.zip` | `813d2484…` | matikan lagi state airplane mode dari recovery: rfkill files → `0`, NetworkManager `Networking/Wireless/WWANEnabled=true`, ofono+bluetooth `Powered=true`/`Online=true` (hanya key yang sudah ada), backup state asli di run `logs/`; CI run `49061756197` |
 
@@ -296,6 +297,13 @@ belum tertangkap filter lama, karena itu diagnostic v9 menangkap
 ekor journal penuh boot terakhir tanpa filter. Modul
 un-airplane-fix v1 dibuat untuk mengembalikan state radio aktif
 dari recovery tanpa perlu masuk UT.
+
+Sesudah home fix di device, keyboard virtual muncul untuk pertama
+kali (layout alfabetis fallback, bukan qwerty), tetapi menyentuh
+tombolnya membuat layar hitam; browser termuat lalu hitam; Settings
+juga hitam dan tidak keluar sendiri. Pola surface-hitam-sedang-proses-
+hidup ini ditangani modul egl-link-fix di atas; belum terbukti
+penyebab final sampai boot sesudahnya dijalankan.
 
 Belum diselesaikan (jangan diklaim): gesture homescreen terbukti
 masuk sesudah marker fix, tetapi pemakaian penuh (klik kiri mouse
