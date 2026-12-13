@@ -81,7 +81,8 @@ log lama.
 | `utroot-launcher-click-diagnostic-v7.zip` | `326c934e…` | diagnostic v6 + output run ke folder `logs/` + hitungan `surfaceProbe`; CI run `49046144070`; di OTG kini di `modules/` |
 | `utroot-touch-fix-v1.zip` | `349d227a…` | modul workaround: MouseArea paling atas di Shell yang mendeteksi swipe tepi kiri sendiri lalu `launcher.show()`; CI run `49047621675`; di OTG di `modules/`. Boot v1: `touchFix ready` ada, `pressed` nihil — sentuhan berhenti di bawah scene Shell |
 | `utroot-touch-fix-v2.zip` | `48e5ecc6…` | tambahan atas v1: Timer yang menyetel `wizard.required=false` sekali saat Wizard sudah hidden + launcher di homescreen, memicu unload Loader Wizard; CI run `49052289608`; di OTG di `modules/`. Boot v2: Timer terbukti jalan (`wizardUnload` tercatat) tetapi Loader tidak unload (`wizard active=false` tidak pernah muncul) |
-| `utroot-wizard-marker-fix-v1.zip` | `776e2132…` | akar masalah: `System.wizardEnabled` berbasis file `~/.config/lomiri/wizard-has-run` (isi harus sama persis dengan `/usr/share/click/frameworks/current`); modul ini membuat marker itu dari recovery dengan isi framework asli + kepemilikan phablet; CI run `49053719160`; di OTG di `modules/` |
+| `utroot-wizard-marker-fix-v1.zip` | `776e2132…` | akar masalah: `System.wizardEnabled` berbasis file `~/.config/lomiri/wizard-has-run` (isi harus sama persis dengan `/usr/share/click/frameworks/current`); modul ini membuat marker itu dari recovery dengan isi framework asli + kepemilikan phablet; CI run `49053719160`; di OTG di `modules/`. Di device terbukti bekerja: Wizard tidak muncul lagi dan sentuhan homescreen masuk |
+| `utroot-no-lock-fix-v1.zip` | `047efc35…` | bypass lockscreen khusus device test pemilik: satu binding `forcedUnlock: true` di integrated greeter Shell.qml (sebelumnya `wizard.active \|\| mode==="full-shell"`); tanpa passcode yang pernah disetel dan OSK yang tidak pernah muncul, boot langsung ke homescreen; reversible dari backup Shell.qml di run-nya; CI run `49055823487`; di OTG di `modules/` |
 
 Pelajaran dari bug v1 (wajib untuk patch QML berikutnya): sebelum CI,
 validasi di file asli device bahwa handler yang akan disisipkan belum ada di
@@ -252,7 +253,16 @@ Touch fix v2 menambahkan Timer 2 detik di Shell: bila
 menyetel `wizard.required = false` sekali (jalur resmi
 `onRequiredChanged` → `System.wizardEnabled=false` → Loader unload).
 
-Belum diselesaikan (jangan diklaim): gesture homescreen bisa dipakai,
-klik kiri mouse normal, app yang tidak langsung black, keyboard/maliit
-runtime sehat, dan frame time konsisten ringan (masih ada sampel
-486–566 ms di beberapa boot).
+Sesudah marker fix bekerja di device, konsekuensinya adalah
+lockscreen greeter menjadi aktif normal — tetapi di device ini
+passcode tidak pernah disetel dan OSK tidak pernah muncul sejak awal
+(diduga keluarga kegagalan tulis home phablet yang sama: cache/db
+maliit tidak bisa dibuat). Modul no-lock fix v1 melewati kunci itu
+untuk device test ini; perbaikan kepemilikan home + maliit/OSK tetap
+pekerjaan terpisah sesudah akses homescreen pulih.
+
+Belum diselesaikan (jangan diklaim): gesture homescreen terbukti
+masuk sesudah marker fix, tetapi pemakaian penuh (klik kiri mouse
+normal, app tidak langsung black, keyboard/maliit runtime sehat,
+frame time konsisten ringan — masih ada sampel 486–566 ms di
+beberapa boot) belum terbukti selesai.
