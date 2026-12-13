@@ -79,7 +79,8 @@ log lama.
 | `utroot-touch-probe-v2.zip` | `14cd7c0d…` | tambahan atas v1: log `enabledChanged` probe + log `stateChanged` di dalam handler root yang sudah ada; CI run `49044140698`. Boot v2: probe terbukti `enabled=true`/`state=""`, `pressed` tetap nihil — putus di titik A (sebelum scene QML) |
 | `utroot-touch-surface-probe-v1.zip` | `5b139c63…` | probe fokus surface di Shell.qml (snapshot fokus + visibilitas Wizard/Tutorial/notifications); CI run `49045866984`; di OTG kini di `modules/` |
 | `utroot-launcher-click-diagnostic-v7.zip` | `326c934e…` | diagnostic v6 + output run ke folder `logs/` + hitungan `surfaceProbe`; CI run `49046144070`; di OTG kini di `modules/` |
-| `utroot-touch-fix-v1.zip` | `349d227a…` | modul workaround: MouseArea paling atas di Shell yang mendeteksi swipe tepi kiri sendiri lalu `launcher.show()`; CI run `49047621675`; di OTG di `modules/` |
+| `utroot-touch-fix-v1.zip` | `349d227a…` | modul workaround: MouseArea paling atas di Shell yang mendeteksi swipe tepi kiri sendiri lalu `launcher.show()`; CI run `49047621675`; di OTG di `modules/`. Boot v1: `touchFix ready` ada, `pressed` nihil — sentuhan berhenti di bawah scene Shell |
+| `utroot-touch-fix-v2.zip` | `48e5ecc6…` | tambahan atas v1: Timer yang menyetel `wizard.required=false` sekali saat Wizard sudah hidden + launcher di homescreen, memicu unload Loader Wizard; CI run `49052289608`; di OTG di `modules/` |
 
 Pelajaran dari bug v1 (wajib untuk patch QML berikutnya): sebelum CI,
 validasi di file asli device bahwa handler yang akan disisipkan belum ada di
@@ -224,6 +225,19 @@ akar masalah ada di bawahnya (registrasi SwipeArea/TouchRegistry).
 Jika modul ini pun tidak menerima press apa pun (baris `ready`
 hadir), sentuhan berhenti di bawah scene Shell (dispatch/fokus
 surface Mir) dan fix harus dikerjakan di level qtmir/Mir.
+
+Hasil boot touch fix v1 (diagnostic v7 run-1796777460): modul ter-load
+(`touchFix ready`), launcher terbukti `state=""` + probe enabled,
+Wizard selesai (`finishedPage`), tetapi `touchFix pressed` tetap
+nihil. Mekanisme yang cocok dari source: Wizard di-`hide()` saat
+selesai, namun animasi sembunyinya tidak pernah selesai di surface
+yang sudah tidak terpakai, sehingga `required` tidak pernah menjadi
+false, Loader Wizard tidak pernah unload, dan window Wizard yang
+tak terlihat itu tetap memegang fokus sentuhan di homescreen.
+Touch fix v2 menambahkan Timer 2 detik di Shell: bila
+`wizard.active && !wizard.shown && launcher.state == ""`, ia
+menyetel `wizard.required = false` sekali (jalur resmi
+`onRequiredChanged` → `System.wizardEnabled=false` → Loader unload).
 
 Belum diselesaikan (jangan diklaim): gesture homescreen bisa dipakai,
 klik kiri mouse normal, app yang tidak langsung black, keyboard/maliit
