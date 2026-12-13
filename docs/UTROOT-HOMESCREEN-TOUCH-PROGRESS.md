@@ -86,6 +86,7 @@ log lama.
 | `utroot-launcher-click-diagnostic-v8.zip` | `b803e696…` | diagnostic khusus crash app: file `journal-all-files.appcrash-filtered.txt` (stderr settings/morph/maliit, AppArmor DENIED, segfault, EGL/dlopen, permission home) + seksi rootfs checks (kepemilikan home/.cache/.presage, libEGL/GLES, profil apparmor, desktop files); CI run `49057639880`; di OTG di `modules/`, output run di `logs/` |
 | `utroot-home-fix-v1.zip` | `820502ea…` | perbaikan kepemilikan `/home/phablet` (`chown -R` ke phablet dari passwd rootfs) + pembuatan dir data yang hilang (`.cache`, `.presage`, `.local/share/{maliit,lomiri,folks,morph-browser}`, `.cache/fontconfig`); mode file tidak diubah; CI run `49059503377`; di OTG di `modules/` |
 | `utroot-launcher-click-diagnostic-v9.zip` | `748ef469…` | diagnostic v8 + ekor journal penuh boot terakhir (tanpa filter, 800–1000 baris terakhir per boot + kernel) dan state file airplane/rfkill/ofono/NetworkManager untuk kasus restart loop sesudah airplane mode; CI run `49061407324`; di OTG di `modules/`, output run di `logs/` |
+| `utroot-unairplane-fix-v1.zip` | `813d2484…` | matikan lagi state airplane mode dari recovery: rfkill files → `0`, NetworkManager `Networking/Wireless/WWANEnabled=true`, ofono+bluetooth `Powered=true`/`Online=true` (hanya key yang sudah ada), backup state asli di run `logs/`; CI run `49061756197` |
 
 Pelajaran dari bug v1 (wajib untuk patch QML berikutnya): sebelum CI,
 validasi di file asli device bahwa handler yang akan disisipkan belum ada di
@@ -292,7 +293,9 @@ restart berulang sesudah ~2 menit di homescreen dan boot-boot
 terakhir menyusut sampai ~33 detik (list-boots). Capture v8 tidak
 menemukan watchdog/panic di file terfilternya — penyebab restart
 belum tertangkap filter lama, karena itu diagnostic v9 menangkap
-ekor journal penuh boot terakhir tanpa filter.
+ekor journal penuh boot terakhir tanpa filter. Modul
+un-airplane-fix v1 dibuat untuk mengembalikan state radio aktif
+dari recovery tanpa perlu masuk UT.
 
 Belum diselesaikan (jangan diklaim): gesture homescreen terbukti
 masuk sesudah marker fix, tetapi pemakaian penuh (klik kiri mouse
