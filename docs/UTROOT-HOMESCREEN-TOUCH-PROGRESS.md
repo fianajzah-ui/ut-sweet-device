@@ -75,7 +75,8 @@ log lama.
 | `utroot-shell-state-log-v1.zip` | `0bba1c79…` | **BUG**: handler `onActiveChanged` duplikat di Wizard → Lomiri irrecoverable error (`Shell.qml:838 Property value set multiple times`). Jangan dipakai |
 | `utroot-shell-state-log-v2.zip` | `1be8f361…` | perbaikan v1: duplikat dihapus, log dipindah ke dalam handler Wizard yang sudah ada. Di device: run `shell-state-log-run-1796739964` = `PATCHED`, Shell terpasang size 41704 sha `2e967538…` |
 | `utroot-launcher-click-diagnostic-v6.zip` | `6165677c…` | diagnostic capture UTROOT-STATE |
-| `utroot-touch-probe-v1.zip` | `85964853…` | probe pemisah delivery-vs-registration (lihat bagian Probe v1 di bawah); dibangun CI run `48991956261`, menunggu satu boot untuk dibaca |
+| `utroot-touch-probe-v1.zip` | `85964853…` | probe pemisah delivery-vs-registration (lihat bagian Probe di bawah); boot pertama (v6 run-1796740672): `leftProbe ready` ada, `pressed` nihil — enabled probe di homescreen belum terbukti |
+| `utroot-touch-probe-v2.zip` | `14cd7c0d…` | tambahan atas v1: log `enabledChanged` probe + log `stateChanged` di dalam handler root yang sudah ada; CI run `49044140698` |
 
 Pelajaran dari bug v1 (wajib untuk patch QML berikutnya): sebelum CI,
 validasi di file asli device bahwa handler yang akan disisipkan belum ada di
@@ -156,6 +157,21 @@ yang sudah ada langsung menangkapnya tanpa versi diagnostic baru.
 | `leftProbe pressed/moved` ada, `draggingChanged` + `distance` tidak ada | touch sampai ke scene QML, SwipeArea tidak menerima | (B) registrasi TouchRegistry/SwipeArea |
 | tidak ada `leftProbe pressed` sama sekali (ready ada) | touch tidak sampai ke scene QML shell di tepi kiri | (A) surface delivery/fokus Mir |
 | `draggingChanged`/`distance` muncul | SwipeArea bekerja; masalah di logic sesudahnya | (C) logic drag/state |
+
+### Hasil boot pertama (probe v1) dan perubahan v2
+
+Boot pertama dengan probe (diagnostic v6 run-1796740672) membuktikan
+probe ter-load (`leftProbe ready` muncul, sha terpasang
+`20ad1a15…` sesuai hasil test lokal) tetapi tidak ada
+`pressed/moved/released`, `draggingChanged`, maupun `distance` setelah
+`finishedPage`. Satu keraguan yang tersisa dari v1: snapshot `ready`
+menunjukkan `enabled=false` (masih di Wizard), dan perubahan
+enabled/state tidak dicatat. Probe v2 menutup keraguan itu dengan log
+`enabledChanged` pada probe dan log `stateChanged` yang disisipkan
+**di dalam** handler root `onStateChanged` yang sudah ada (bukan
+handler baru — pelajaran dari bug state-log v1). Jika pada boot v2
+probe terbukti `enabled=true` dengan `state=""` di homescreen tetapi
+`pressed` tetap nihil, putus berada sebelum scene QML shell.
 
 Urutan pakai: flash probe (`PATCHED`) → boot UT, selesaikan Wizard sampai
 homescreen, diamkan ~20 detik → shutdown bersih → flash diagnostic v6 →
