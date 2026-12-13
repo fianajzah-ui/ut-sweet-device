@@ -79,6 +79,7 @@ log lama.
 | `utroot-touch-probe-v2.zip` | `14cd7c0d…` | tambahan atas v1: log `enabledChanged` probe + log `stateChanged` di dalam handler root yang sudah ada; CI run `49044140698`. Boot v2: probe terbukti `enabled=true`/`state=""`, `pressed` tetap nihil — putus di titik A (sebelum scene QML) |
 | `utroot-touch-surface-probe-v1.zip` | `5b139c63…` | probe fokus surface di Shell.qml (snapshot fokus + visibilitas Wizard/Tutorial/notifications); CI run `49045866984`; di OTG kini di `modules/` |
 | `utroot-launcher-click-diagnostic-v7.zip` | `326c934e…` | diagnostic v6 + output run ke folder `logs/` + hitungan `surfaceProbe`; CI run `49046144070`; di OTG kini di `modules/` |
+| `utroot-touch-fix-v1.zip` | `349d227a…` | modul workaround: MouseArea paling atas di Shell yang mendeteksi swipe tepi kiri sendiri lalu `launcher.show()`; CI run `49047621675`; di OTG di `modules/` |
 
 Pelajaran dari bug v1 (wajib untuk patch QML berikutnya): sebelum CI,
 validasi di file asli device bahwa handler yang akan disisipkan belum ada di
@@ -198,6 +199,31 @@ Diagnostic v7 adalah v6 dengan output run diarahkan ke folder `logs/`
 dan hitungan `surfaceProbe` eksplisit. Konvensi folder OTG sejak
 build ini: ZIP modul di `modules/`, output run di `logs/` (file lama
 di root tidak dipindah agar path historis tetap valid).
+
+Hasil probe surface v1 (diagnostic v7 run-1796774335): hanya satu baris
+`surfaceProbe snapshot` terekam — saat Wizard masih aktif —
+`focusWindow=yes` tetapi `surfaceId=none` dan `persistentId` kosong;
+tidak ada perubahan visible/active Wizard, Tutorial, maupun modal
+Notifications sepanjang boot. Fokus saat homescreen sendiri belum
+tersampling karena pemicu snapshot tidak berubah setelah
+`finishedPage`.
+
+### Touch fix v1 — workaround di scene paling atas
+
+Karena pengecekan lapisan QML sudah mentok (semua gate terbuka, probe
+terbukti enabled, sentuhan tetap tidak sampai ke item Launcher), modul
+fix v1 mengambil jalur berbeda: satu MouseArea dideklarasikan paling
+akhir di Shell (di atas Wizard/Tutorial/Launcher), aktif hanya saat
+launcher tersembunyi. Sentuhan biasa tidak diterima
+(`mouse.accepted=false`, propagasi seperti semula); khusus sentuhan
+yang mulai di tepi kiri (x < 60px) diterima dan, bila bergerak ke
+kanan > 80px, memanggil `launcher.show()` sekali per sentuhan. Semua
+press/move/release dicatat sebagai `[UTROOT-TOUCH] touchFix …`.
+Jika modul ini yang membuka panel, workaround terbukti bekerja dan
+akar masalah ada di bawahnya (registrasi SwipeArea/TouchRegistry).
+Jika modul ini pun tidak menerima press apa pun (baris `ready`
+hadir), sentuhan berhenti di bawah scene Shell (dispatch/fokus
+surface Mir) dan fix harus dikerjakan di level qtmir/Mir.
 
 Belum diselesaikan (jangan diklaim): gesture homescreen bisa dipakai,
 klik kiri mouse normal, app yang tidak langsung black, keyboard/maliit
