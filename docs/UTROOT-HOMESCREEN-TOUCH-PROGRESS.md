@@ -90,7 +90,8 @@ log lama.
 | `utroot-app-software-fix-v1.zip` | `1c44a77f…` | software rendering sesi untuk semua app QtQuick via `~/.config/environment.d/10-software-render.conf` + guard `BrightnessItem` di QML Settings (hanya bila satu instansiasi sederhana tanpa referensi id; file lain dicatat `SKIP`); CI run `49073843517`; di OTG di `modules/`. Di device: regresi teramati (app di stage/spread samping tidak muncul sesudah digeser, sentuh + slide atas tetap normal); pencarian BrightnessItem di direktori yang dicari tidak menemukan apa pun |
 | `utroot-app-software-revert-v1.zip` | `0c080b85…` | revert environment.d software-render sesi saja (file di-backup ke run `logs/` lalu dihapus); flag Morph dan override maliit dari app-render-fix tidak disentuh; CI run `49074600231`; di OTG di `modules/` |
 | `utroot-keyboard-recover-fix-v1.zip` | `4910f445…` | fix langsung dari pola terbaru: Timer Shell mendaur ulang surface input (`enabled` off/on sekali) bila keyboard tampil hitam di drawer (kondisi `inputMethod.visible && launcher.state=="drawer"` selama ~1.5s), plus pencarian `BrightnessItem` di seluruh `/usr/share`+`/usr/lib` QML dengan guard transform aman (hanya satu instansiasi tanpa referensi id); CI run `49076135125`; di OTG di `modules/`. Di device terbukti cacat: `cycle on` tidak pernah tercapai (counter ter-reset saat invisible) |
-| `utroot-keyboard-recover-fix-v2.zip` | `e5bc58ee…` | perbaikan timer v1: mesin-state fase `watch`/`off` yang selalu menyalakan lagi dua tick sesudah off apa pun status visible-nya (marker `keyboardRecover2 cycle off/on` berpasangan); pencarian BrightnessItem ditargetkan per direktori settings tanpa batas jumlah file + konteks baris; CI run `49078153861`; di OTG di `modules/` |
+| `utroot-keyboard-recover-fix-v2.zip` | `e5bc58ee…` | perbaikan timer v1: mesin-state fase `watch`/`off` yang selalu menyalakan lagi dua tick sesudah off apa pun status visible-nya (marker `keyboardRecover2 cycle off/on` berpasangan); pencarian BrightnessItem ditargetkan per direktori settings tanpa batas jumlah file + konteks baris; CI run `49078153861`; di OTG di `modules/`. Di device terbukti berputar terus (`cycle off/on` 82 pasang, berkedip) karena siklus diulang selama keyboard terlihat |
+| `utroot-keyboard-recover-fix-v3.zip` | `2419e8ea…` | timer sekali per kemunculan keyboard (flag `cycled` sampai keyboard hilang lalu muncul lagi) + reset default keyboard bawaan: hapus dconf user (di-backup) agar setting input diinisialisasi ulang, set AccountsService `Language=en_US.UTF-8` untuk layout qwerty en-US menggantikan fallback alfabetis; pencarian BrightnessItem diperluas; CI run `49080117033`; di OTG di `modules/` |
 | `utroot-launcher-click-diagnostic-v9.zip` | `748ef469…` | diagnostic v8 + ekor journal penuh boot terakhir (tanpa filter, 800–1000 baris terakhir per boot + kernel) dan state file airplane/rfkill/ofono/NetworkManager untuk kasus restart loop sesudah airplane mode; CI run `49061407324`; di OTG di `modules/`, output run di `logs/` |
 | `utroot-unairplane-fix-v1.zip` | `813d2484…` | matikan lagi state airplane mode dari recovery: rfkill files → `0`, NetworkManager `Networking/Wireless/WWANEnabled=true`, ofono+bluetooth `Powered=true`/`Online=true` (hanya key yang sudah ada), backup state asli di run `logs/`; CI run `49061756197` |
 
@@ -306,7 +307,9 @@ dari recovery tanpa perlu masuk UT.
 Sesudah home fix di device, keyboard virtual muncul untuk pertama
 kali (layout alfabetis fallback, bukan qwerty), tetapi menyentuh
 tombolnya membuat layar hitam; browser termuat lalu hitam; Settings
-juga hitam dan tidak keluar sendiri. Klarifikasi urutan terbaru
+juga hitam dan tidak keluar sendiri. Timer v1 tidak pernah sampai
+ke `cycle on` (counter ter-reset saat invisible); timer v2 sampai
+berputar terus 82 pasang off/on sehingga keyboard berkedip. Klarifikasi urutan terbaru
 dari pengguna: keyboard dibuka pertama kali dari pencarian launcher
 (belum ada app terbuka) dan **langsung hitam begitu tampil**;
 slide dari tepi kanan maupun dari atas sama-sama membatalkannya
