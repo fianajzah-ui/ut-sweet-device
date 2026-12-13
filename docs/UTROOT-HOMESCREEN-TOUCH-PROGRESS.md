@@ -82,7 +82,8 @@ log lama.
 | `utroot-touch-fix-v1.zip` | `349d227a…` | modul workaround: MouseArea paling atas di Shell yang mendeteksi swipe tepi kiri sendiri lalu `launcher.show()`; CI run `49047621675`; di OTG di `modules/`. Boot v1: `touchFix ready` ada, `pressed` nihil — sentuhan berhenti di bawah scene Shell |
 | `utroot-touch-fix-v2.zip` | `48e5ecc6…` | tambahan atas v1: Timer yang menyetel `wizard.required=false` sekali saat Wizard sudah hidden + launcher di homescreen, memicu unload Loader Wizard; CI run `49052289608`; di OTG di `modules/`. Boot v2: Timer terbukti jalan (`wizardUnload` tercatat) tetapi Loader tidak unload (`wizard active=false` tidak pernah muncul) |
 | `utroot-wizard-marker-fix-v1.zip` | `776e2132…` | akar masalah: `System.wizardEnabled` berbasis file `~/.config/lomiri/wizard-has-run` (isi harus sama persis dengan `/usr/share/click/frameworks/current`); modul ini membuat marker itu dari recovery dengan isi framework asli + kepemilikan phablet; CI run `49053719160`; di OTG di `modules/`. Di device terbukti bekerja: Wizard tidak muncul lagi dan sentuhan homescreen masuk |
-| `utroot-no-lock-fix-v1.zip` | `047efc35…` | bypass lockscreen khusus device test pemilik: satu binding `forcedUnlock: true` di integrated greeter Shell.qml (sebelumnya `wizard.active \|\| mode==="full-shell"`); tanpa passcode yang pernah disetel dan OSK yang tidak pernah muncul, boot langsung ke homescreen; reversible dari backup Shell.qml di run-nya; CI run `49055823487`; di OTG di `modules/` |
+| `utroot-no-lock-fix-v1.zip` | `047efc35…` | bypass lockscreen khusus device test pemilik: satu binding `forcedUnlock: true` di integrated greeter Shell.qml (sebelumnya `wizard.active \|\| mode==="full-shell"`); tanpa passcode yang pernah disetel dan OSK yang tidak pernah muncul, boot langsung ke homescreen; reversible dari backup Shell.qml di run-nya; CI run `49055823487`; di OTG di `modules/`. Di device terbukti: sentuh homescreen bekerja (`launcherSwipe distance` ratusan baris, panel terseret terbuka) |
+| `utroot-launcher-click-diagnostic-v8.zip` | `b803e696…` | diagnostic khusus crash app: file `journal-all-files.appcrash-filtered.txt` (stderr settings/morph/maliit, AppArmor DENIED, segfault, EGL/dlopen, permission home) + seksi rootfs checks (kepemilikan home/.cache/.presage, libEGL/GLES, profil apparmor, desktop files); CI run `49057639880`; di OTG di `modules/`, output run di `logs/` |
 
 Pelajaran dari bug v1 (wajib untuk patch QML berikutnya): sebelum CI,
 validasi di file asli device bahwa handler yang akan disisipkan belum ada di
@@ -260,6 +261,16 @@ passcode tidak pernah disetel dan OSK tidak pernah muncul sejak awal
 maliit tidak bisa dibuat). Modul no-lock fix v1 melewati kunci itu
 untuk device test ini; perbaikan kepemilikan home + maliit/OSK tetap
 pekerjaan terpisah sesudah akses homescreen pulih.
+
+Sesudah no-lock aktif di device, pola app yang tersisa tercatat
+jelas: `lomiri-system-settings` start→stop dalam ~0.8–1.0 detik
+berulang, `morph-browser` ~0.16 detik, dan `maliit-server`
+restart-loop tiap ~0.2 detik dengan error `libEGL.so not found` +
+gagal membuat `~/.cache` (Permission denied) + predictor gagal
+init — keyboard virtual memang masuk kelas crash app yang sama.
+Diagnostic v8 dibuat untuk menangkap penyebabnya dari journal yang
+sama (termasuk status kepemilikan home dan keberadaan lib/profil)
+sebelum memutuskan urutan fix-nya.
 
 Belum diselesaikan (jangan diklaim): gesture homescreen terbukti
 masuk sesudah marker fix, tetapi pemakaian penuh (klik kiri mouse
