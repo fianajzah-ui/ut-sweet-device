@@ -93,7 +93,8 @@ log lama.
 | `utroot-keyboard-recover-fix-v2.zip` | `e5bc58ee…` | perbaikan timer v1: mesin-state fase `watch`/`off` yang selalu menyalakan lagi dua tick sesudah off apa pun status visible-nya (marker `keyboardRecover2 cycle off/on` berpasangan); pencarian BrightnessItem ditargetkan per direktori settings tanpa batas jumlah file + konteks baris; CI run `49078153861`; di OTG di `modules/`. Di device terbukti berputar terus (`cycle off/on` 82 pasang, berkedip) karena siklus diulang selama keyboard terlihat |
 | `utroot-keyboard-recover-fix-v3.zip` | `2419e8ea…` | timer sekali per kemunculan keyboard (flag `cycled` sampai keyboard hilang lalu muncul lagi) + reset default keyboard bawaan: hapus dconf user (di-backup) agar setting input diinisialisasi ulang, set AccountsService `Language=en_US.UTF-8` untuk layout qwerty en-US menggantikan fallback alfabetis; pencarian BrightnessItem diperluas; CI run `49080117033`; di OTG di `modules/`. Di device: siklus tercatat sekali per kemunculan (3 pasang) tetapi keyboard tetap berkedip sekali tiap tampil dan tetap alfabetis |
 | `utroot-keyboard-layout-fix-v1.zip` | `20cd1730…` | cabut blok Timer keyboard-recover dari Shell.qml (menghentikan kedip siklus) + catat landscape layout maliit rootfs ke run log + set `layout=en_us` hanya bila key `layout=` jelas ditemukan di config maliit yang ada; CI run `49082378658`; di OTG di `modules/` |
-| `utroot-layout-settings-fix-v1.zip` | `bdd40b9a…` | gabungan sekali jalan: cabut Timer keyboard-recover + paksa `layout=en_us` bila key-nya ada + nonaktifkan metadata plugin brightness Settings (`.plugin` → `.disabled`, di-backup) agar konstruktor BrightnessItem tidak jalan; HIT binary settings juga dicatat; CI run `49082955544`; di OTG di `modules/` |
+| `utroot-layout-settings-fix-v1.zip` | `bdd40b9a…` | gabungan sekali jalan: cabut Timer keyboard-recover + paksa `layout=en_us` bila key-nya ada + nonaktifkan metadata plugin brightness Settings (`.plugin` → `.disabled`, di-backup) agar konstruktor BrightnessItem tidak jalan; HIT binary settings juga dicatat; CI run `49082955544`; di OTG di `modules/`. Di device: timer tercabut, tetapi tidak ada key `layout=` yang bisa di-set dan tidak ada metadata `.plugin` brightness — plugin-nya ternyata library `libbrightness-plugin.so` |
+| `utroot-settings-brightness-fix-v1.zip` | `a3fca9e2…` | nonaktifkan library plugin brightness itu sendiri (`*bright*plugin*.so` → `.disabled`, termasuk target symlink-nya, di-backup) agar konstruktor BrightnessItem yang membaca `ubuntu.widi.supported` null tidak jalan; modul ini juga mencatat daftar file layout maliit (`keys/`, `languages/`) untuk penargetan qwerty berikutnya; CI run `49088285173`; di OTG di `modules/` |
 | `utroot-launcher-click-diagnostic-v9.zip` | `748ef469…` | diagnostic v8 + ekor journal penuh boot terakhir (tanpa filter, 800–1000 baris terakhir per boot + kernel) dan state file airplane/rfkill/ofono/NetworkManager untuk kasus restart loop sesudah airplane mode; CI run `49061407324`; di OTG di `modules/`, output run di `logs/` |
 | `utroot-unairplane-fix-v1.zip` | `813d2484…` | matikan lagi state airplane mode dari recovery: rfkill files → `0`, NetworkManager `Networking/Wireless/WWANEnabled=true`, ofono+bluetooth `Powered=true`/`Online=true` (hanya key yang sudah ada), backup state asli di run `logs/`; CI run `49061756197` |
 
@@ -328,6 +329,14 @@ direktori yang dicari. App-software-fix memperluas pencarian ke
 seluruh `/usr/share` dan `/usr/lib` QML serta software rendering
 tingkat sesi. Belum terbukti penyebab final sampai boot sesudahnya
 dijalankan.
+
+Sesudah modul gabungan layout+settings di device, timer kedip
+sudah tercabut, tetapi keyboard tetap alfabetis (tidak ada key
+`layout=` yang bisa dipaksa di config yang ditemukan) dan Settings
+tetap abort — plugin brightness-nya ternyata library
+`libbrightness-plugin.so` (tercatat dari HIT binary modul gabungan),
+bukan file metadata `.plugin`, sehingga menonaktifkan library-nya
+langsung adalah langkah berikutnya.
 
 Belum diselesaikan (jangan diklaim): gesture homescreen terbukti
 masuk sesudah marker fix, tetapi pemakaian penuh (klik kiri mouse
