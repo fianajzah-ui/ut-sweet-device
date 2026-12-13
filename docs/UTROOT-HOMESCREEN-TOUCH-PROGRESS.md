@@ -80,7 +80,8 @@ log lama.
 | `utroot-touch-surface-probe-v1.zip` | `5b139c63…` | probe fokus surface di Shell.qml (snapshot fokus + visibilitas Wizard/Tutorial/notifications); CI run `49045866984`; di OTG kini di `modules/` |
 | `utroot-launcher-click-diagnostic-v7.zip` | `326c934e…` | diagnostic v6 + output run ke folder `logs/` + hitungan `surfaceProbe`; CI run `49046144070`; di OTG kini di `modules/` |
 | `utroot-touch-fix-v1.zip` | `349d227a…` | modul workaround: MouseArea paling atas di Shell yang mendeteksi swipe tepi kiri sendiri lalu `launcher.show()`; CI run `49047621675`; di OTG di `modules/`. Boot v1: `touchFix ready` ada, `pressed` nihil — sentuhan berhenti di bawah scene Shell |
-| `utroot-touch-fix-v2.zip` | `48e5ecc6…` | tambahan atas v1: Timer yang menyetel `wizard.required=false` sekali saat Wizard sudah hidden + launcher di homescreen, memicu unload Loader Wizard; CI run `49052289608`; di OTG di `modules/` |
+| `utroot-touch-fix-v2.zip` | `48e5ecc6…` | tambahan atas v1: Timer yang menyetel `wizard.required=false` sekali saat Wizard sudah hidden + launcher di homescreen, memicu unload Loader Wizard; CI run `49052289608`; di OTG di `modules/`. Boot v2: Timer terbukti jalan (`wizardUnload` tercatat) tetapi Loader tidak unload (`wizard active=false` tidak pernah muncul) |
+| `utroot-wizard-marker-fix-v1.zip` | `776e2132…` | akar masalah: `System.wizardEnabled` berbasis file `~/.config/lomiri/wizard-has-run` (isi harus sama persis dengan `/usr/share/click/frameworks/current`); modul ini membuat marker itu dari recovery dengan isi framework asli + kepemilikan phablet; CI run `49053719160`; di OTG di `modules/` |
 
 Pelajaran dari bug v1 (wajib untuk patch QML berikutnya): sebelum CI,
 validasi di file asli device bahwa handler yang akan disisipkan belum ada di
@@ -225,6 +226,18 @@ akar masalah ada di bawahnya (registrasi SwipeArea/TouchRegistry).
 Jika modul ini pun tidak menerima press apa pun (baris `ready`
 hadir), sentuhan berhenti di bawah scene Shell (dispatch/fokus
 surface Mir) dan fix harus dikerjakan di level qtmir/Mir.
+
+Koreksi mekanisme (dari source plugin Wizard `System.cpp`): timer
+fix v2 memang tercatat jalan (`wizardUnload required=false …` di boot
+pid1826), tetapi Loader tidak pernah unload — tidak ada baris
+`wizard active=false` sesudahnya. `wizardEnabled()` membaca keberadaan
+file marker dan membandingkan isinya dengan framework saat ini; bila
+file tidak bisa dibuat proses phablet (kegagalan tulis di home
+phablet juga terlihat di log awal: `.profile`/`.config` permission
+denied), nilainya tetap true selamanya dan Wizard jalan setiap boot.
+Marker fix v1 membuat file itu sekali dari recovery dengan isi
+framework persis (deref symlink via `cat`) dan kepemilikan phablet,
+lalu memverifikasinya dengan `cmp`.
 
 Hasil boot touch fix v1 (diagnostic v7 run-1796777460): modul ter-load
 (`touchFix ready`), launcher terbukti `state=""` + probe enabled,
