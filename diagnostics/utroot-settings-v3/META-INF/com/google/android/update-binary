@@ -80,11 +80,25 @@ verify_uuid_for_source() {
         fi
     done
 
-    # Bukti 2: blkid
-    if command -v blkid >/dev/null 2>&1; then
-        _got=$(blkid -o value -s UUID "$_src_real" 2>/dev/null | tr -d '\r')
-        if [ -z "$_got" ]; then
-            _got=$(blkid "$_src_real" 2>/dev/null | sed -n 's/.*UUID="\([^"]*\)".*/\1/p' | head -1)
+    # Bukti 2: blkid (jika tersedia di recovery/OS; coba beberapa lokasi/nama)
+    _blkid_cmd=""
+    for _b in blkid /sbin/blkid /system/bin/blkid /usr/sbin/blkid /bin/blkid busybox toybox; do
+        if command -v "$_b" >/dev/null 2>&1; then
+            _blkid_cmd="$_b"
+            break
+        fi
+    done
+    if [ -n "$_blkid_cmd" ]; then
+        if [ "$_blkid_cmd" = "busybox" ] || [ "$_blkid_cmd" = "toybox" ]; then
+            _got=$($_blkid_cmd blkid -o value -s UUID "$_src_real" 2>/dev/null | tr -d '\r')
+            if [ -z "$_got" ]; then
+                _got=$($_blkid_cmd blkid "$_src_real" 2>/dev/null | sed -n 's/.*UUID="\([^"]*\)".*/\1/p' | head -1)
+            fi
+        else
+            _got=$($_blkid_cmd -o value -s UUID "$_src_real" 2>/dev/null | tr -d '\r')
+            if [ -z "$_got" ]; then
+                _got=$($_blkid_cmd "$_src_real" 2>/dev/null | sed -n 's/.*UUID="\([^"]*\)".*/\1/p' | head -1)
+            fi
         fi
         if [ -n "$_got" ] && [ "$_got" = "$_want" ]; then
             echo "verified:blkid=$_got"
@@ -112,7 +126,7 @@ while IFS=$(printf '\t') read -r mp src; do
             ;;
     esac
     case "$mp" in
-        /storage/*|/mnt/media_rw/*)
+        /storage/*|/mnt/media_rw/*|/usb_otg*|/external_sd*|/mnt/usb*|/run/media/*)
             [ -d "$mp" ] || continue
             [ -w "$mp" ] || continue
             note=$(verify_uuid_for_source "$src" "$OTG_UUID")
