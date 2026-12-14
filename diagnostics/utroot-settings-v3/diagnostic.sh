@@ -7,56 +7,133 @@
 # Fallback:
 #   /tmp/UTROOT-SETTINGS-DIAGNOSTIC-V3.txt
 
-# --- Deteksi OTG UUID 1234-5678 berdasarkan mount aktif ---
+# --- Deteksi OTG UUID 1234-5678 berdasarkan mount aktif + identitas volume ---
 OTG_UUID="1234-5678"
 OTG_MOUNT=""
+OTG_VERIFIED=0
+OTG_VERIFY_NOTE=""
 
-get_mount_points() {
+get_mount_table() {
+    # Output: mountpoint<TAB>source
     if [ -r /proc/self/mountinfo ]; then
-        awk '{print $5}' /proc/self/mountinfo 2>/dev/null
+        # field 5 = mountpoint, field 10 = source (untuk format umum)
+        awk '{
+            mp=$5; src=$10;
+            # jika field 10 terlihat seperti opsi (berisi "," atau "="), coba field berikutnya setelah "-"
+            if (src ~ /,|=/ || src == "-") {
+                for (i=1;i<=NF;i++) if ($i=="-") { src=$(i+2); break }
+            }
+            print mp "\t" src
+        }' /proc/self/mountinfo 2>/dev/null
     elif [ -r /proc/mounts ]; then
-        awk '{print $2}' /proc/mounts 2>/dev/null
+        awk '{print $2 "\t" $1}' /proc/mounts 2>/dev/null
     fi
 }
 
-MOUNTS=$(get_mount_points)
+resolve_dev() {
+    _d="$1"
+    [ -n "$_d" ] || return 1
+    if command -v readlink >/dev/null 2>&1; then
+        readlink -f "$_d" 2>/dev/null && return 0
+    fi
+    ls -l "$_d" 2>/dev/null | awk '{print $NF}' && return 0
+    echo "$_d"
+}
+
+verify_uuid_for_source() {
+    _src="$1"
+    _want="$2"
+    [ -n "$_src" ] || return 1
+    [ -b "$_src" ] || [ -e "$_src" ] || return 1
+
+    _src_real=$(resolve_dev "$_src")
+
+    # Bukti 1: /dev/block/by-uuid/<UUID> (jika ada)
+    for _by in "/dev/block/by-uuid/$_want" "/dev/disk/by-uuid/$_want"; do
+        if [ -e "$_by" ]; then
+            _by_real=$(resolve_dev "$_by")
+            if [ "$_by_real" = "$_src_real" ]; then
+                echo "verified:by-uuid=$_by"
+                return 0
+            fi
+            # by-uuid ada tapi device berbeda; tetap bukti UUID untuk device lain
+        fi
+    done
+
+    # Bukti 2: blkid (jika tersedia di recovery/OS)
+    if command -v blkid >/dev/null 2>&1; then
+        _got=$(blkid -o value -s UUID "$_src_real" 2>/dev/null | tr -d '\r')
+        if [ -z "$_got" ]; then
+            _got=$(blkid "$_src_real" 2>/dev/null | sed -n 's/.*UUID="\([^"]*\)".*/\1/p' | head -1)
+        fi
+        if [ -n "$_got" ] && [ "$_got" = "$_want" ]; then
+            echo "verified:blkid=$_got"
+            return 0
+        fi
+        if [ -n "$_got" ]; then
+            echo "mismatch:blkid=$_got"
+            return 1
+        fi
+    fi
+
+    # Bukti 3: /sys/block/*/uevent atau /sys/class/block/*/uuid (jarang, tapi dicoba)
+    # (tidak diandalkan; bila tidak ada hasil, anggap tidak terverifikasi)
+    return 1
+}
+
 PREFERRED=""
+PREFERRED_NOTE=""
 FALLBACK=""
-while IFS= read -r mp; do
+FALLBACK_NOTE=""
+
+while IFS=$(printf '\t') read -r mp src; do
     [ -n "$mp" ] || continue
     case "$mp" in
         /storage/emulated*|/storage/self*|/mnt/runtime*|/mnt/user*|/mnt/installer*|/mnt/androidwritable*)
-            # mount internal/emulated, bukan OTG
             continue
             ;;
     esac
     case "$mp" in
         /storage/*|/mnt/media_rw/*)
-            mp_name="${mp##*/}"
-            [ "$mp_name" = "$OTG_UUID" ] || continue
-            if [ -d "$mp" ] && [ -w "$mp" ]; then
+            # kandidat mount aktif eksternal; JANGAN anggap nama mountpoint sebagai bukti UUID
+            [ -d "$mp" ] || continue
+            [ -w "$mp" ] || continue
+            note=$(verify_uuid_for_source "$src" "$OTG_UUID")
+            rc=$?
+            if [ $rc -eq 0 ]; then
                 if [ "$mp" = "/storage/$OTG_UUID" ]; then
                     PREFERRED="$mp"
+                    PREFERRED_NOTE="$note (source=$src)"
                     break
                 fi
-                [ -n "$FALLBACK" ] || FALLBACK="$mp"
+                if [ -z "$FALLBACK" ]; then
+                    FALLBACK="$mp"
+                    FALLBACK_NOTE="$note (source=$src)"
+                fi
+            else
+                # simpan alasan terakhir untuk diagnostik
+                OTG_VERIFY_NOTE="UUID $OTG_UUID tidak dapat diverifikasi untuk mount aktif $mp (source=$src). ${note:-tidak ada blkid/by-uuid yang cocok}"
             fi
             ;;
     esac
 done <<EOF
-$MOUNTS
+$(get_mount_table)
 EOF
 
 if [ -n "$PREFERRED" ]; then
     OTG_MOUNT="$PREFERRED"
+    OTG_VERIFIED=1
+    OTG_VERIFY_NOTE="$PREFERRED_NOTE"
 elif [ -n "$FALLBACK" ]; then
     OTG_MOUNT="$FALLBACK"
+    OTG_VERIFIED=1
+    OTG_VERIFY_NOTE="$FALLBACK_NOTE"
 fi
 
 # --- Siapkan direktori log diagnostik (hanya di OTG, tidak pernah di /data) ---
 LOG_DIR=""
 MODULES_DIR=""
-if [ -n "$OTG_MOUNT" ]; then
+if [ "$OTG_VERIFIED" -eq 1 ] && [ -n "$OTG_MOUNT" ]; then
     OTG_BASE="$OTG_MOUNT/UTROOT-Sweet"
     MODULES_DIR="$OTG_BASE/modules"
     LOG_DIR="$OTG_BASE/logs"
@@ -64,13 +141,16 @@ if [ -n "$OTG_MOUNT" ]; then
     if [ ! -d "$MODULES_DIR" ] || [ ! -d "$LOG_DIR" ] || [ ! -w "$MODULES_DIR" ] || [ ! -w "$LOG_DIR" ]; then
         MODULES_DIR=""
         LOG_DIR=""
+        OTG_VERIFIED=0
+        OTG_VERIFY_NOTE="Direktori UTROOT-Sweet/modules atau logs tidak tersedia/writable pada mount terverifikasi"
     fi
 fi
 
-if [ -z "$LOG_DIR" ]; then
+if [ "$OTG_VERIFIED" -ne 1 ] || [ -z "$LOG_DIR" ]; then
     LOG_DIR="/tmp"
     LOG_FILE="/tmp/UTROOT-SETTINGS-DIAGNOSTIC-V3.txt"
-    echo "PERINGATAN: OTG $OTG_UUID / UTROOT-Sweet tidak tersedia; log disimpan di /tmp"
+    echo "PERINGATAN: UUID $OTG_UUID tidak dapat diverifikasi; log disimpan di /tmp"
+    [ -n "$OTG_VERIFY_NOTE" ] && echo "PERINGATAN: $OTG_VERIFY_NOTE"
 else
     LOG_FILE="$LOG_DIR/UTROOT-SETTINGS-DIAGNOSTIC-V3.txt"
 fi
@@ -85,7 +165,9 @@ say() {
 say "=== UTROOT SETTINGS DIAGNOSTIC V3 BEGIN ==="
 say "Root: /data"
 say "Log path: $LOG_FILE"
-say "OTG mount: ${OTG_MOUNT:-tidak terdeteksi}"
+say "OTG mount: ${OTG_MOUNT:-tidak terdeteksi/terverifikasi}"
+say "OTG UUID verified: $OTG_VERIFIED"
+say "OTG verify note: ${OTG_VERIFY_NOTE:-tidak ada}"
 say "Modules dir: ${MODULES_DIR:-tidak tersedia}"
 say "Memulai diagnostic baca-only..."
 
