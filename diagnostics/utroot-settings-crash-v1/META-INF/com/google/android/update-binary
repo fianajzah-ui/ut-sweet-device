@@ -1,0 +1,246 @@
+#!/sbin/sh
+# UTROOT SETTINGS CRASH DIAGNOSTIC V1 - Installer Executor
+# Protokol argumen recovery:
+#   $1 = API version
+#   $2 = file descriptor output untuk ui_print
+#   $3 = path ZIP package
+#
+# Log installer:
+#   /storage/1234-5678/UTROOT-Sweet/logs/UTROOT-SETTINGS-CRASH-DIAGNOSTIC-V1-INSTALLER.txt
+# Fallback:
+#   /tmp/UTROOT-SETTINGS-CRASH-DIAGNOSTIC-V1-INSTALLER.txt
+
+API_VERSION="$1"
+OUTFD="$2"
+ZIPFILE="$3"
+
+# Validasi argumen wajib
+if [ -z "$API_VERSION" ] || [ -z "$OUTFD" ] || [ -z "$ZIPFILE" ]; then
+    exit 1
+fi
+
+# Validasi $2: harus numerik dan benar-benar file descriptor yang terbuka.
+# Jika tidak valid, ui_print jatuh ke stdout agar eksekusi tidak diam-diam gagal.
+case "$OUTFD" in
+    ''|*[!0-9]*)
+        OUTFD=""
+        ;;
+esac
+if [ -n "$OUTFD" ] && [ ! -e "/proc/self/fd/$OUTFD" ]; then
+    OUTFD=""
+fi
+
+# --- Deteksi OTG UUID 1234-5678 berdasarkan mount aktif + identitas volume ---
+OTG_UUID="1234-5678"
+OTG_MOUNT=""
+OTG_VERIFIED=0
+OTG_VERIFY_NOTE=""
+
+get_mount_table() {
+    # Output: mountpoint<TAB>source
+    if [ -r /proc/self/mountinfo ]; then
+        awk '{
+            mp=$5; src=$10;
+            if (src ~ /,|=/ || src == "-") {
+                for (i=1;i<=NF;i++) if ($i=="-") { src=$(i+2); break }
+            }
+            print mp "\t" src
+        }' /proc/self/mountinfo 2>/dev/null
+    elif [ -r /proc/mounts ]; then
+        awk '{print $2 "\t" $1}' /proc/mounts 2>/dev/null
+    fi
+}
+
+resolve_dev() {
+    _d="$1"
+    [ -n "$_d" ] || return 1
+    if command -v readlink >/dev/null 2>&1; then
+        readlink -f "$_d" 2>/dev/null && return 0
+    fi
+    ls -l "$_d" 2>/dev/null | awk '{print $NF}' && return 0
+    echo "$_d"
+}
+
+verify_uuid_for_source() {
+    _src="$1"
+    _want="$2"
+    [ -n "$_src" ] || return 1
+    [ -b "$_src" ] || [ -e "$_src" ] || return 1
+
+    _src_real=$(resolve_dev "$_src")
+
+    # Bukti 1: /dev/block/by-uuid/<UUID>
+    for _by in "/dev/block/by-uuid/$_want" "/dev/disk/by-uuid/$_want"; do
+        if [ -e "$_by" ]; then
+            _by_real=$(resolve_dev "$_by")
+            if [ "$_by_real" = "$_src_real" ]; then
+                echo "verified:by-uuid=$_by"
+                return 0
+            fi
+        fi
+    done
+
+    # Bukti 2: blkid (jika tersedia di recovery/OS; coba beberapa lokasi/nama)
+    _blkid_cmd=""
+    for _b in blkid /sbin/blkid /system/bin/blkid /usr/sbin/blkid /bin/blkid busybox toybox; do
+        if command -v "$_b" >/dev/null 2>&1; then
+            _blkid_cmd="$_b"
+            break
+        fi
+    done
+    if [ -n "$_blkid_cmd" ]; then
+        if [ "$_blkid_cmd" = "busybox" ] || [ "$_blkid_cmd" = "toybox" ]; then
+            _raw=$($_blkid_cmd blkid -o value -s UUID "$_src_real" 2>/dev/null | tr -d '\r' | head -1)
+            [ -z "$_raw" ] && _raw=$($_blkid_cmd blkid "$_src_real" 2>/dev/null | tr -d '\r' | head -1)
+        else
+            _raw=$($_blkid_cmd -o value -s UUID "$_src_real" 2>/dev/null | tr -d '\r' | head -1)
+            [ -z "$_raw" ] && _raw=$($_blkid_cmd "$_src_real" 2>/dev/null | tr -d '\r' | head -1)
+        fi
+        _got="$_raw"
+        # Jika output penuh (bukan hanya UUID), ekstrak UUID="..."
+        case "$_got" in
+            *UUID=*)
+                _extracted=$(echo "$_got" | sed -n 's/.*UUID="\([^"]*\)".*/\1/p' | head -1)
+                [ -n "$_extracted" ] && _got="$_extracted"
+                ;;
+        esac
+        # Normalisasi whitespace
+        _got=$(echo "$_got" | tr -d '\r' | awk '{print $1}')
+        if [ -n "$_got" ] && [ "$_got" = "$_want" ]; then
+            echo "verified:blkid=$_got"
+            return 0
+        fi
+        if [ -n "$_got" ]; then
+            echo "mismatch:blkid=$_got (raw=$_raw)"
+            return 1
+        fi
+    fi
+
+    return 1
+}
+
+PREFERRED=""
+PREFERRED_NOTE=""
+FALLBACK=""
+FALLBACK_NOTE=""
+
+while IFS=$(printf '\t') read -r mp src; do
+    [ -n "$mp" ] || continue
+    case "$mp" in
+        /storage/emulated*|/storage/self*|/mnt/runtime*|/mnt/user*|/mnt/installer*|/mnt/androidwritable*)
+            continue
+            ;;
+    esac
+    case "$mp" in
+        /storage/*|/mnt/media_rw/*|/usb_otg*|/external_sd*|/mnt/usb*|/run/media/*)
+            [ -d "$mp" ] || continue
+            [ -w "$mp" ] || continue
+            note=$(verify_uuid_for_source "$src" "$OTG_UUID")
+            rc=$?
+            if [ $rc -eq 0 ]; then
+                if [ "$mp" = "/storage/$OTG_UUID" ]; then
+                    PREFERRED="$mp"
+                    PREFERRED_NOTE="$note (source=$src)"
+                    break
+                fi
+                if [ -z "$FALLBACK" ]; then
+                    FALLBACK="$mp"
+                    FALLBACK_NOTE="$note (source=$src)"
+                fi
+            else
+                OTG_VERIFY_NOTE="UUID $OTG_UUID tidak dapat diverifikasi untuk mount aktif $mp (source=$src). ${note:-tidak ada blkid/by-uuid yang cocok}"
+            fi
+            ;;
+    esac
+done <<EOF
+$(get_mount_table)
+EOF
+
+if [ -n "$PREFERRED" ]; then
+    OTG_MOUNT="$PREFERRED"
+    OTG_VERIFIED=1
+    OTG_VERIFY_NOTE="$PREFERRED_NOTE"
+elif [ -n "$FALLBACK" ]; then
+    OTG_MOUNT="$FALLBACK"
+    OTG_VERIFIED=1
+    OTG_VERIFY_NOTE="$FALLBACK_NOTE"
+fi
+
+# --- Siapkan direktori log installer (hanya di OTG, tidak pernah di /data) ---
+LOG_READY=0
+if [ "$OTG_VERIFIED" -eq 1 ] && [ -n "$OTG_MOUNT" ]; then
+    OTG_BASE="$OTG_MOUNT/UTROOT-Sweet"
+    mkdir -p "$OTG_BASE/modules" "$OTG_BASE/logs" 2>/dev/null || true
+    if [ -d "$OTG_BASE/modules" ] && [ -d "$OTG_BASE/logs" ] && [ -w "$OTG_BASE/logs" ]; then
+        INSTALLER_LOG="$OTG_BASE/logs/UTROOT-SETTINGS-CRASH-DIAGNOSTIC-V1-INSTALLER.txt"
+        LOG_READY=1
+    else
+        OTG_VERIFIED=0
+        OTG_VERIFY_NOTE="Direktori UTROOT-Sweet/modules atau logs tidak tersedia/writable pada mount terverifikasi"
+    fi
+fi
+
+if [ "$LOG_READY" -eq 0 ]; then
+    INSTALLER_LOG="/tmp/UTROOT-SETTINGS-CRASH-DIAGNOSTIC-V1-INSTALLER.txt"
+fi
+
+log_line() {
+    echo "$1" >> "$INSTALLER_LOG" 2>/dev/null || true
+}
+
+# ui_print sesuai protokol recovery: dua baris, "ui_print <pesan>" lalu "ui_print".
+ui_print() {
+    log_line "$1"
+    if [ -n "$OUTFD" ]; then
+        echo "ui_print $1" >&$OUTFD
+        echo "ui_print" >&$OUTFD
+    else
+        echo "$1"
+    fi
+}
+
+# Header log installer
+log_line "=== UTROOT SETTINGS CRASH DIAGNOSTIC V1 INSTALLER ==="
+log_line "ZIP: $ZIPFILE"
+log_line "API: $API_VERSION"
+if [ "$LOG_READY" -eq 1 ]; then
+    log_line "OTG: $OTG_MOUNT (UUID $OTG_UUID verified)"
+    log_line "OTG verify note: $OTG_VERIFY_NOTE"
+    log_line "Log installer: $INSTALLER_LOG"
+else
+    log_line "OTG: tidak terverifikasi (UUID $OTG_UUID)"
+    log_line "OTG verify note: ${OTG_VERIFY_NOTE:-tidak ada}"
+    log_line "Log installer fallback: $INSTALLER_LOG"
+    ui_print "PERINGATAN: UUID $OTG_UUID tidak dapat diverifikasi; log installer di /tmp"
+    [ -n "$OTG_VERIFY_NOTE" ] && ui_print "PERINGATAN: $OTG_VERIFY_NOTE"
+fi
+
+# Cek ZIP ada
+if [ ! -f "$ZIPFILE" ]; then
+    ui_print "ZIP tidak ditemukan: $ZIPFILE"
+    log_line "Exit status: 1 (ZIP tidak ditemukan)"
+    exit 1
+fi
+
+ui_print "Mengekstrak diagnostic/diagnostic.sh dari ZIP..."
+
+# Ekstraksi hanya file diagnostic/diagnostic.sh ke /tmp (bukan /data)
+TMP_EXTRACT="/tmp/utroot_v3_diagnostic_sh"
+mkdir -p "$TMP_EXTRACT"
+unzip -o -j "$ZIPFILE" 'diagnostic/diagnostic.sh' -d "$TMP_EXTRACT" >/dev/null 2>&1
+
+if [ ! -f "$TMP_EXTRACT/diagnostic.sh" ]; then
+    ui_print "Gagal mengekstrak diagnostic/diagnostic.sh dari ZIP"
+    log_line "Exit status: 1 (ekstraksi gagal)"
+    exit 1
+fi
+
+ui_print "Menjalankan diagnostic.sh..."
+
+# Jalankan script, teruskan exit status
+sh "$TMP_EXTRACT/diagnostic.sh"
+RC=$?
+
+log_line "Exit status: $RC"
+log_line "=== END ==="
+exit $RC

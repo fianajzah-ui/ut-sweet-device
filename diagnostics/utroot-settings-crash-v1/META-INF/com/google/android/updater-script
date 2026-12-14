@@ -1,0 +1,4 @@
+ui_print("UTROOT Settings Crash Diagnostic V1");
+ui_print("Mengekstrak diagnostic/diagnostic.sh dari ZIP...");
+ui_print("Menjalankan diagnostic read-only (tanpa ubah /data)...");
+ui_print("Selesai.");
