@@ -1,11 +1,17 @@
 #!/bin/sh
 # UTROOT SETTINGS DIAGNOSTIC V3
 # Read-only diagnostic for UTROOT on Xiaomi Redmi Note 10 Pro (sweet)
-# Log hanya ditulis ke mount eksternal (OTG) yang aktif, atau /tmp sebagai fallback.
+#
+# Log diagnostik:
+#   /storage/1234-5678/UTROOT-Sweet/logs/UTROOT-SETTINGS-DIAGNOSTIC-V3.txt
+# Fallback:
+#   /tmp/UTROOT-SETTINGS-DIAGNOSTIC-V3.txt
 
-# --- Deteksi OTG berdasarkan mount aktif (bukan sekadar direktori writable) ---
+# --- Deteksi OTG UUID 1234-5678 berdasarkan mount aktif ---
+OTG_UUID="1234-5678"
+OTG_MOUNT=""
+
 get_mount_points() {
-    # /proc/self/mountinfo: field ke-5 adalah mount point
     if [ -r /proc/self/mountinfo ]; then
         awk '{print $5}' /proc/self/mountinfo 2>/dev/null
     elif [ -r /proc/mounts ]; then
@@ -13,36 +19,60 @@ get_mount_points() {
     fi
 }
 
-OTG_MOUNT=""
+MOUNTS=$(get_mount_points)
+PREFERRED=""
+FALLBACK=""
 while IFS= read -r mp; do
+    [ -n "$mp" ] || continue
     case "$mp" in
         /storage/emulated*|/storage/self*|/mnt/runtime*|/mnt/user*|/mnt/installer*|/mnt/androidwritable*)
             # mount internal/emulated, bukan OTG
             continue
             ;;
+    esac
+    case "$mp" in
         /storage/*|/mnt/media_rw/*)
+            mp_name="${mp##*/}"
+            [ "$mp_name" = "$OTG_UUID" ] || continue
             if [ -d "$mp" ] && [ -w "$mp" ]; then
-                OTG_MOUNT="$mp"
-                break
+                if [ "$mp" = "/storage/$OTG_UUID" ]; then
+                    PREFERRED="$mp"
+                    break
+                fi
+                [ -n "$FALLBACK" ] || FALLBACK="$mp"
             fi
             ;;
     esac
 done <<EOF
-$(get_mount_points)
+$MOUNTS
 EOF
 
-LOG_FILE=""
+if [ -n "$PREFERRED" ]; then
+    OTG_MOUNT="$PREFERRED"
+elif [ -n "$FALLBACK" ]; then
+    OTG_MOUNT="$FALLBACK"
+fi
+
+# --- Siapkan direktori log diagnostik (hanya di OTG, tidak pernah di /data) ---
+LOG_DIR=""
+MODULES_DIR=""
 if [ -n "$OTG_MOUNT" ]; then
-    if [ -d "$OTG_MOUNT/OTG-DIAGNOSTIC" ] && [ -w "$OTG_MOUNT/OTG-DIAGNOSTIC" ]; then
-        LOG_FILE="$OTG_MOUNT/OTG-DIAGNOSTIC/UTROOT-SETTINGS-DIAGNOSTIC-V3.txt"
-    else
-        LOG_FILE="$OTG_MOUNT/UTROOT-SETTINGS-DIAGNOSTIC-V3.txt"
+    OTG_BASE="$OTG_MOUNT/UTROOT-Sweet"
+    MODULES_DIR="$OTG_BASE/modules"
+    LOG_DIR="$OTG_BASE/logs"
+    mkdir -p "$MODULES_DIR" "$LOG_DIR" 2>/dev/null || true
+    if [ ! -d "$MODULES_DIR" ] || [ ! -d "$LOG_DIR" ] || [ ! -w "$MODULES_DIR" ] || [ ! -w "$LOG_DIR" ]; then
+        MODULES_DIR=""
+        LOG_DIR=""
     fi
 fi
 
-if [ -z "$LOG_FILE" ]; then
+if [ -z "$LOG_DIR" ]; then
+    LOG_DIR="/tmp"
     LOG_FILE="/tmp/UTROOT-SETTINGS-DIAGNOSTIC-V3.txt"
-    echo "PERINGATAN: OTG (mount eksternal) tidak terdeteksi; log disimpan di /tmp"
+    echo "PERINGATAN: OTG $OTG_UUID / UTROOT-Sweet tidak tersedia; log disimpan di /tmp"
+else
+    LOG_FILE="$LOG_DIR/UTROOT-SETTINGS-DIAGNOSTIC-V3.txt"
 fi
 
 # Fungsi bantuan menulis log
@@ -56,6 +86,7 @@ say "=== UTROOT SETTINGS DIAGNOSTIC V3 BEGIN ==="
 say "Root: /data"
 say "Log path: $LOG_FILE"
 say "OTG mount: ${OTG_MOUNT:-tidak terdeteksi}"
+say "Modules dir: ${MODULES_DIR:-tidak tersedia}"
 say "Memulai diagnostic baca-only..."
 
 # --- A. ENVIRONMENT ---
