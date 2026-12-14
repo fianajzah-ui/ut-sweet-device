@@ -151,8 +151,8 @@ for _d in /usr/bin/dpkg /bin/dpkg /usr/sbin/dpkg; do
 done
 if [ -z "$DPKG_BIN" ]; then
     # coba deteksi via chroot PATH
-    if chroot /data env PATH=/usr/sbin:/usr/bin:/sbin:/bin sh -c "command -v dpkg" >/dev/null 2>&1; then
-        DPKG_BIN=$(chroot /data env PATH=/usr/sbin:/usr/bin:/sbin:/bin sh -c "command -v dpkg" 2>/dev/null | tr -d '\r')
+    if chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin command -v dpkg" >/dev/null 2>&1; then
+        DPKG_BIN=$(chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin command -v dpkg" 2>/dev/null | tr -d '\r')
     fi
 fi
 if [ -z "$DPKG_BIN" ]; then
@@ -163,8 +163,8 @@ fi
 log_line "DPKG_BIN=$DPKG_BIN"
 
 # Cek apakah sudah terpasang
-HAS_LIB=$(chroot /data env PATH=/usr/sbin:/usr/bin:/sbin:/bin "$DPKG_BIN" -s libgsettings-qt1 2>/dev/null | grep "^Status:.*installed" || true)
-HAS_QML=$(chroot /data env PATH=/usr/sbin:/usr/bin:/sbin:/bin "$DPKG_BIN" -s qml-module-gsettings1.0 2>/dev/null | grep "^Status:.*installed" || true)
+HAS_LIB=$(chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -s libgsettings-qt1" 2>/dev/null | grep "^Status:.*installed" || true)
+HAS_QML=$(chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -s qml-module-gsettings1.0" 2>/dev/null | grep "^Status:.*installed" || true)
 log_line "libgsettings-qt1 installed: ${HAS_LIB:-no}"
 log_line "qml-module-gsettings1.0 installed: ${HAS_QML:-no}"
 
@@ -176,7 +176,7 @@ else
     ui_print "Install libgsettings-qt1..."
     cp "$DEB1" /data/tmp/ 2>/dev/null || mkdir -p /data/tmp
     cp "$DEB1" /data/tmp/libgsettings-qt1_0.2-4_arm64.deb
-    chroot /data env PATH=/usr/sbin:/usr/bin:/sbin:/bin "$DPKG_BIN" -i /tmp/libgsettings-qt1_0.2-4_arm64.deb >>"$INSTALLER_LOG" 2>&1
+    chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -i /tmp/libgsettings-qt1_0.2-4_arm64.deb" >>"$INSTALLER_LOG" 2>&1
     RC=$?
     log_line "dpkg libgsettings-qt1 rc=$RC"
     rm -f /data/tmp/libgsettings-qt1_0.2-4_arm64.deb 2>/dev/null || true
@@ -192,7 +192,7 @@ if [ -n "$HAS_QML" ]; then
 else
     ui_print "Install qml-module-gsettings1.0..."
     cp "$DEB2" /data/tmp/qml-module-gsettings1.0_0.2-4_arm64.deb
-    chroot /data env PATH=/usr/sbin:/usr/bin:/sbin:/bin "$DPKG_BIN" -i /tmp/qml-module-gsettings1.0_0.2-4_arm64.deb >>"$INSTALLER_LOG" 2>&1
+    chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -i /tmp/qml-module-gsettings1.0_0.2-4_arm64.deb" >>"$INSTALLER_LOG" 2>&1
     RC=$?
     log_line "dpkg qml-module-gsettings1.0 rc=$RC"
     rm -f /data/tmp/qml-module-gsettings1.0_0.2-4_arm64.deb 2>/dev/null || true
@@ -205,8 +205,8 @@ fi
 
 # Verifikasi
 ui_print "Verifikasi..."
-V1=$(chroot /data env PATH=/usr/sbin:/usr/bin:/sbin:/bin "$DPKG_BIN" -s libgsettings-qt1 2>/dev/null | grep "^Status:" | head -1)
-V2=$(chroot /data env PATH=/usr/sbin:/usr/bin:/sbin:/bin "$DPKG_BIN" -s qml-module-gsettings1.0 2>/dev/null | grep "^Status:" | head -1)
+V1=$(chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -s libgsettings-qt1" 2>/dev/null | grep "^Status:" | head -1)
+V2=$(chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -s qml-module-gsettings1.0" 2>/dev/null | grep "^Status:" | head -1)
 log_line "verify libgsettings-qt1: ${V1:-missing}"
 log_line "verify qml-module-gsettings1.0: ${V2:-missing}"
 ui_print "libgsettings-qt1: ${V1:-missing}"
