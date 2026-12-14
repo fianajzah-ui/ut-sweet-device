@@ -1,19 +1,48 @@
 #!/bin/sh
 # UTROOT SETTINGS DIAGNOSTIC V3
 # Read-only diagnostic for UTROOT on Xiaomi Redmi Note 10 Pro (sweet)
-# Menulis log ke OTG yang terdeteksi, atau /tmp jika OTG tidak tersedia.
+# Log hanya ditulis ke mount eksternal (OTG) yang aktif, atau /tmp sebagai fallback.
 
-# --- Deteksi OTG untuk log ---
-LOG_FILE=""
-for d in "/storage/1234-5678/OTG-DIAGNOSTIC" "/storage/1234-5678" "/mnt/media_rw/1234-5678/OTG-DIAGNOSTIC" "/mnt/media_rw/1234-5678"; do
-    if [ -d "$d" ] && [ -w "$d" ]; then
-        LOG_FILE="$d/UTROOT-SETTINGS-DIAGNOSTIC-V3.txt"
-        break
+# --- Deteksi OTG berdasarkan mount aktif (bukan sekadar direktori writable) ---
+get_mount_points() {
+    # /proc/self/mountinfo: field ke-5 adalah mount point
+    if [ -r /proc/self/mountinfo ]; then
+        awk '{print $5}' /proc/self/mountinfo 2>/dev/null
+    elif [ -r /proc/mounts ]; then
+        awk '{print $2}' /proc/mounts 2>/dev/null
     fi
-done
+}
+
+OTG_MOUNT=""
+while IFS= read -r mp; do
+    case "$mp" in
+        /storage/emulated*|/storage/self*|/mnt/runtime*|/mnt/user*|/mnt/installer*|/mnt/androidwritable*)
+            # mount internal/emulated, bukan OTG
+            continue
+            ;;
+        /storage/*|/mnt/media_rw/*)
+            if [ -d "$mp" ] && [ -w "$mp" ]; then
+                OTG_MOUNT="$mp"
+                break
+            fi
+            ;;
+    esac
+done <<EOF
+$(get_mount_points)
+EOF
+
+LOG_FILE=""
+if [ -n "$OTG_MOUNT" ]; then
+    if [ -d "$OTG_MOUNT/OTG-DIAGNOSTIC" ] && [ -w "$OTG_MOUNT/OTG-DIAGNOSTIC" ]; then
+        LOG_FILE="$OTG_MOUNT/OTG-DIAGNOSTIC/UTROOT-SETTINGS-DIAGNOSTIC-V3.txt"
+    else
+        LOG_FILE="$OTG_MOUNT/UTROOT-SETTINGS-DIAGNOSTIC-V3.txt"
+    fi
+fi
+
 if [ -z "$LOG_FILE" ]; then
     LOG_FILE="/tmp/UTROOT-SETTINGS-DIAGNOSTIC-V3.txt"
-    echo "PERINGATAN: OTG tidak ditemukan; log disimpan di /tmp"
+    echo "PERINGATAN: OTG (mount eksternal) tidak terdeteksi; log disimpan di /tmp"
 fi
 
 # Fungsi bantuan menulis log
@@ -25,6 +54,8 @@ say() {
 # --- START ---
 say "=== UTROOT SETTINGS DIAGNOSTIC V3 BEGIN ==="
 say "Root: /data"
+say "Log path: $LOG_FILE"
+say "OTG mount: ${OTG_MOUNT:-tidak terdeteksi}"
 say "Memulai diagnostic baca-only..."
 
 # --- A. ENVIRONMENT ---

@@ -1,21 +1,39 @@
 #!/sbin/sh
 # UTROOT SETTINGS DIAGNOSTIC V3 - Installer Executor
-# Args: $1=API version, $2=output FD for ui_print, $3=ZIP location
+# Protokol argumen recovery:
+#   $1 = API version
+#   $2 = file descriptor output untuk ui_print
+#   $3 = path ZIP package
 
 API_VERSION="$1"
 OUTFD="$2"
 ZIPFILE="$3"
 
-# ui_print via output FD
-ui_print() {
-    echo "ui_print $1
-      ui_print" >> /proc/self/fd/$OUTFD
-}
-
-# Validasi argumen
+# Validasi argumen wajib
 if [ -z "$API_VERSION" ] || [ -z "$OUTFD" ] || [ -z "$ZIPFILE" ]; then
     exit 1
 fi
+
+# Validasi $2: harus numerik dan benar-benar file descriptor yang terbuka.
+# Jika tidak valid, ui_print jatuh ke stdout agar eksekusi tidak diam-diam gagal.
+case "$OUTFD" in
+    ''|*[!0-9]*)
+        OUTFD=""
+        ;;
+esac
+if [ -n "$OUTFD" ] && [ ! -e "/proc/self/fd/$OUTFD" ]; then
+    OUTFD=""
+fi
+
+# ui_print sesuai protokol recovery: dua baris, "ui_print <pesan>" lalu "ui_print".
+ui_print() {
+    if [ -n "$OUTFD" ]; then
+        echo "ui_print $1" >&$OUTFD
+        echo "ui_print" >&$OUTFD
+    else
+        echo "$1"
+    fi
+}
 
 # Cek ZIP ada
 if [ ! -f "$ZIPFILE" ]; then
@@ -25,7 +43,7 @@ fi
 
 ui_print "Mengekstrak diagnostic/diagnostic.sh dari ZIP..."
 
-# Ekstraksi hanya file diagnostic/diagnostic.sh ke /tmp
+# Ekstraksi hanya file diagnostic/diagnostic.sh ke /tmp (bukan /data)
 TMP_EXTRACT="/tmp/utroot_v3_diagnostic_sh"
 mkdir -p "$TMP_EXTRACT"
 unzip -o -j "$ZIPFILE" 'diagnostic/diagnostic.sh' -d "$TMP_EXTRACT" >/dev/null 2>&1
