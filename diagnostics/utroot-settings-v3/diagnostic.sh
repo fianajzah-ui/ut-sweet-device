@@ -70,22 +70,28 @@ verify_uuid_for_source() {
     done
     if [ -n "$_blkid_cmd" ]; then
         if [ "$_blkid_cmd" = "busybox" ] || [ "$_blkid_cmd" = "toybox" ]; then
-            _got=$($_blkid_cmd blkid -o value -s UUID "$_src_real" 2>/dev/null | tr -d '\r')
-            if [ -z "$_got" ]; then
-                _got=$($_blkid_cmd blkid "$_src_real" 2>/dev/null | sed -n 's/.*UUID="\([^"]*\)".*/\1/p' | head -1)
-            fi
+            _raw=$($_blkid_cmd blkid -o value -s UUID "$_src_real" 2>/dev/null | tr -d '\r' | head -1)
+            [ -z "$_raw" ] && _raw=$($_blkid_cmd blkid "$_src_real" 2>/dev/null | tr -d '\r' | head -1)
         else
-            _got=$($_blkid_cmd -o value -s UUID "$_src_real" 2>/dev/null | tr -d '\r')
-            if [ -z "$_got" ]; then
-                _got=$($_blkid_cmd "$_src_real" 2>/dev/null | sed -n 's/.*UUID="\([^"]*\)".*/\1/p' | head -1)
-            fi
+            _raw=$($_blkid_cmd -o value -s UUID "$_src_real" 2>/dev/null | tr -d '\r' | head -1)
+            [ -z "$_raw" ] && _raw=$($_blkid_cmd "$_src_real" 2>/dev/null | tr -d '\r' | head -1)
         fi
+        _got="$_raw"
+        # Jika output penuh (bukan hanya UUID), ekstrak UUID="..."
+        case "$_got" in
+            *UUID=*)
+                _extracted=$(echo "$_got" | sed -n 's/.*UUID="\([^"]*\)".*/\1/p' | head -1)
+                [ -n "$_extracted" ] && _got="$_extracted"
+                ;;
+        esac
+        # Normalisasi whitespace
+        _got=$(echo "$_got" | tr -d '\r' | awk '{print $1}')
         if [ -n "$_got" ] && [ "$_got" = "$_want" ]; then
             echo "verified:blkid=$_got"
             return 0
         fi
         if [ -n "$_got" ]; then
-            echo "mismatch:blkid=$_got"
+            echo "mismatch:blkid=$_got (raw=$_raw)"
             return 1
         fi
     fi
