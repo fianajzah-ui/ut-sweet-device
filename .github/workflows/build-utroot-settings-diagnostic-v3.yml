@@ -1,0 +1,59 @@
+name: Build UTROOT Settings Diagnostic V3
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-zip:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout build-v3 branch
+        uses: actions/checkout@v4
+        with:
+          ref: build-v3
+
+      - name: Verify diagnostic.sh syntax
+        run: |
+          sh -n diagnostics/utroot-settings-v3/diagnostic.sh
+          echo "diagnostic.sh syntax OK"
+
+      - name: Verify update-binary syntax
+        run: |
+          sh -n diagnostics/utroot-settings-v3/META-INF/com/google/android/update-binary
+          echo "update-binary syntax OK"
+
+      - name: Verify updater-script is Edify (ui_print present)
+        run: |
+          grep -q 'ui_print(' diagnostics/utroot-settings-v3/META-INF/com/google/android/updater-script
+          echo "updater-script Edify check OK"
+
+      - name: Build ZIP
+        run: |
+          mkdir -p zipbuild/META-INF/com/google/android
+          mkdir -p zipbuild/diagnostic
+          cp diagnostics/utroot-settings-v3/META-INF/com/google/android/update-binary zipbuild/META-INF/com/google/android/update-binary
+          cp diagnostics/utroot-settings-v3/META-INF/com/google/android/updater-script zipbuild/META-INF/com/google/android/updater-script
+          cp diagnostics/utroot-settings-v3/diagnostic.sh zipbuild/diagnostic/diagnostic.sh
+          cp diagnostics/utroot-settings-v3/README.md zipbuild/diagnostic/README.md
+          cd zipbuild
+          zip -r ../utroot-settings-diagnostic-v3.zip .
+          sha256sum ../utroot-settings-diagnostic-v3.zip
+
+      - name: Validate ZIP structure
+        run: |
+          unzip -t utroot-settings-diagnostic-v3.zip
+          unzip -l utroot-settings-diagnostic-v3.zip
+
+      - name: Check for forbidden files
+        run: |
+          unzip -l utroot-settings-diagnostic-v3.zip | grep -E '(system\.img|boot\.img)' && echo "FAIL: Forbidden files found" && exit 1 || echo "PASS: No forbidden files"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: utroot-settings-diagnostic-v3
+          path: utroot-settings-diagnostic-v3.zip
+          retention-period: 14 days

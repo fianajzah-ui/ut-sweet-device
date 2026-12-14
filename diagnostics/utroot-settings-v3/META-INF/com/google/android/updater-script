@@ -1,0 +1,5 @@
+ui_print("UTROOT Settings Diagnostic V3");
+ui_print("Mengekstrak diagnostic/diagnostic.sh dari ZIP...");
+ui_print("update-binary akan mengekstrak diagnostic.sh ke /tmp");
+ui_print("Menjalankan diagnostic.sh (read-only)...");
+ui_print("Selesai.");
