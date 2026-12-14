@@ -1,0 +1,206 @@
+#!/sbin/sh
+# UTROOT SETTINGS GSETTINGS FIX V1 - Installer
+# Memasang qml-module-gsettings1.0 (+ libgsettings-qt1) ke UTROOT /data.
+# PERINGATAN: ini MENGUBAH /data (dpkg install). Bukan read-only.
+#
+# Arg: $1=API $2=FD ui_print $3=ZIP
+
+API_VERSION="$1"
+OUTFD="$2"
+ZIPFILE="$3"
+
+if [ -z "$API_VERSION" ] || [ -z "$OUTFD" ] || [ -z "$ZIPFILE" ]; then
+    exit 1
+fi
+
+case "$OUTFD" in ''|*[!0-9]*) OUTFD="";; esac
+if [ -n "$OUTFD" ] && [ ! -e "/proc/self/fd/$OUTFD" ]; then OUTFD=""; fi
+
+# --- Deteksi OTG UUID 1234-5678 (mount aktif + blkid/by-uuid) ---
+OTG_UUID="1234-5678"
+OTG_MOUNT=""; OTG_VERIFIED=0; OTG_VERIFY_NOTE=""
+
+get_mount_table() {
+    if [ -r /proc/self/mountinfo ]; then
+        awk '{ mp=$5; src=$10; if (src ~ /,|=/ || src == "-") { for (i=1;i<=NF;i++) if ($i=="-") { src=$(i+2); break } } print mp "\t" src }' /proc/self/mountinfo 2>/dev/null
+    elif [ -r /proc/mounts ]; then
+        awk '{print $2 "\t" $1}' /proc/mounts 2>/dev/null
+    fi
+}
+resolve_dev() { _d="$1"; [ -n "$_d" ] || return 1; if command -v readlink >/dev/null 2>&1; then readlink -f "$_d" 2>/dev/null && return 0; fi; ls -l "$_d" 2>/dev/null | awk '{print $NF}' && return 0; echo "$_d"; }
+verify_uuid_for_source() {
+    _src="$1"; _want="$2"; [ -n "$_src" ] || return 1; [ -b "$_src" ] || [ -e "$_src" ] || return 1
+    _src_real=$(resolve_dev "$_src")
+    for _by in "/dev/block/by-uuid/$_want" "/dev/disk/by-uuid/$_want"; do
+        if [ -e "$_by" ]; then _by_real=$(resolve_dev "$_by"); if [ "$_by_real" = "$_src_real" ]; then echo "verified:by-uuid=$_by"; return 0; fi; fi
+    done
+    _blkid_cmd=""
+    for _b in blkid /sbin/blkid /system/bin/blkid /usr/sbin/blkid /bin/blkid busybox toybox; do
+        if command -v "$_b" >/dev/null 2>&1; then _blkid_cmd="$_b"; break; fi
+    done
+    if [ -n "$_blkid_cmd" ]; then
+        if [ "$_blkid_cmd" = "busybox" ] || [ "$_blkid_cmd" = "toybox" ]; then
+            _raw=$($_blkid_cmd blkid -o value -s UUID "$_src_real" 2>/dev/null | tr -d '\r' | head -1)
+            [ -z "$_raw" ] && _raw=$($_blkid_cmd blkid "$_src_real" 2>/dev/null | tr -d '\r' | head -1)
+        else
+            _raw=$($_blkid_cmd -o value -s UUID "$_src_real" 2>/dev/null | tr -d '\r' | head -1)
+            [ -z "$_raw" ] && _raw=$($_blkid_cmd "$_src_real" 2>/dev/null | tr -d '\r' | head -1)
+        fi
+        _got="$_raw"
+        case "$_got" in *UUID=*) _extracted=$(echo "$_got" | sed -n 's/.*UUID="\([^"]*\)".*/\1/p' | head -1); [ -n "$_extracted" ] && _got="$_extracted" ;; esac
+        _got=$(echo "$_got" | tr -d '\r' | awk '{print $1}')
+        if [ -n "$_got" ] && [ "$_got" = "$_want" ]; then echo "verified:blkid=$_got"; return 0; fi
+        if [ -n "$_got" ]; then echo "mismatch:blkid=$_got (raw=$_raw)"; return 1; fi
+    fi
+    return 1
+}
+
+PREFERRED=""; PREFERRED_NOTE=""; FALLBACK=""; FALLBACK_NOTE=""
+while IFS=$(printf '\t') read -r mp src; do
+    [ -n "$mp" ] || continue
+    case "$mp" in /storage/emulated*|/storage/self*|/mnt/runtime*|/mnt/user*|/mnt/installer*|/mnt/androidwritable*) continue ;; esac
+    case "$mp" in /storage/*|/mnt/media_rw/*|/usb_otg*|/external_sd*|/mnt/usb*|/run/media/*)
+        [ -d "$mp" ] || continue; [ -w "$mp" ] || continue
+        note=$(verify_uuid_for_source "$src" "$OTG_UUID"); rc=$?
+        if [ $rc -eq 0 ]; then
+            if [ "$mp" = "/storage/$OTG_UUID" ] || [ "$mp" = "/usb_otg" ]; then PREFERRED="$mp"; PREFERRED_NOTE="$note (source=$src)"; break; fi
+            if [ -z "$FALLBACK" ]; then FALLBACK="$mp"; FALLBACK_NOTE="$note (source=$src)"; fi
+        else
+            OTG_VERIFY_NOTE="UUID $OTG_UUID tidak dapat diverifikasi untuk mount aktif $mp (source=$src). ${note:-tidak ada blkid/by-uuid yang cocok}"
+        fi
+        ;;
+    esac
+done <<EOF
+$(get_mount_table)
+EOF
+if [ -n "$PREFERRED" ]; then OTG_MOUNT="$PREFERRED"; OTG_VERIFIED=1; OTG_VERIFY_NOTE="$PREFERRED_NOTE"
+elif [ -n "$FALLBACK" ]; then OTG_MOUNT="$FALLBACK"; OTG_VERIFIED=1; OTG_VERIFY_NOTE="$FALLBACK_NOTE"; fi
+
+LOG_READY=0
+if [ "$OTG_VERIFIED" -eq 1 ] && [ -n "$OTG_MOUNT" ]; then
+    OTG_BASE="$OTG_MOUNT/UTROOT-Sweet"
+    mkdir -p "$OTG_BASE/modules" "$OTG_BASE/logs" 2>/dev/null || true
+    if [ -d "$OTG_BASE/logs" ] && [ -w "$OTG_BASE/logs" ]; then
+        INSTALLER_LOG="$OTG_BASE/logs/UTROOT-SETTINGS-GSETTINGS-FIX-V1-INSTALLER.txt"
+        LOG_READY=1
+    else
+        OTG_VERIFIED=0; OTG_VERIFY_NOTE="Direktori UTROOT-Sweet/logs tidak tersedia/writable"
+    fi
+fi
+[ "$LOG_READY" -eq 0 ] && INSTALLER_LOG="/tmp/UTROOT-SETTINGS-GSETTINGS-FIX-V1-INSTALLER.txt"
+
+log_line() { echo "$1" >> "$INSTALLER_LOG" 2>/dev/null || true; }
+ui_print() {
+    log_line "$1"
+    if [ -n "$OUTFD" ]; then echo "ui_print $1" >&$OUTFD; echo "ui_print" >&$OUTFD; else echo "$1"; fi
+}
+
+log_line "=== UTROOT SETTINGS GSETTINGS FIX V1 ==="
+log_line "ZIP: $ZIPFILE"
+log_line "API: $API_VERSION"
+log_line "Waktu: $(date 2>/dev/null || echo unknown)"
+
+if [ "$LOG_READY" -eq 1 ]; then
+    log_line "OTG: $OTG_MOUNT (UUID $OTG_UUID verified)"
+    log_line "OTG verify note: $OTG_VERIFY_NOTE"
+else
+    log_line "OTG: tidak terverifikasi (UUID $OTG_UUID)"
+    log_line "OTG verify note: ${OTG_VERIFY_NOTE:-tidak ada}"
+    ui_print "PERINGATAN: UUID $OTG_UUID tidak dapat diverifikasi; log installer di /tmp"
+fi
+
+ui_print "=== GSettings Fix V1 ==="
+ui_print "PERINGATAN: ini akan MENGUBAH /data (dpkg install)."
+
+if [ ! -f "$ZIPFILE" ]; then
+    ui_print "ZIP tidak ditemukan: $ZIPFILE"
+    log_line "Exit status: 1"
+    exit 1
+fi
+
+# Pastikan /data ter-mount sebagai rootfs UTROOT
+if [ ! -d /data/var/lib/dpkg ]; then
+    ui_print "Mounting /data..."
+    mount /data 2>/dev/null || mount -t ext4 /dev/block/bootdevice/by-name/userdata /data 2>/dev/null || true
+fi
+if [ ! -d /data/var/lib/dpkg ]; then
+    ui_print "GAGAL: /data/var/lib/dpkg tidak ditemukan. /data belum ter-mount?"
+    log_line "Exit status: 1 (/data not mounted)"
+    exit 1
+fi
+
+# Ekstrak deb ke /tmp
+TMPD="/tmp/utroot_gsettings_fix_v1"
+mkdir -p "$TMPD"
+ui_print "Mengekstrak paket .deb dari ZIP..."
+unzip -o -j "$ZIPFILE" 'files/libgsettings-qt1_0.2-4_arm64.deb' -d "$TMPD" >/dev/null 2>&1
+unzip -o -j "$ZIPFILE" 'files/qml-module-gsettings1.0_0.2-4_arm64.deb' -d "$TMPD" >/dev/null 2>&1
+
+DEB1="$TMPD/libgsettings-qt1_0.2-4_arm64.deb"
+DEB2="$TMPD/qml-module-gsettings1.0_0.2-4_arm64.deb"
+if [ ! -f "$DEB1" ] || [ ! -f "$DEB2" ]; then
+    ui_print "GAGAL: paket .deb tidak bisa diekstrak dari ZIP."
+    log_line "Exit status: 1 (extract failed)"
+    exit 1
+fi
+
+# Cek apakah sudah terpasang
+HAS_LIB=$(chroot /data dpkg -s libgsettings-qt1 2>/dev/null | grep "^Status:.*installed" || true)
+HAS_QML=$(chroot /data dpkg -s qml-module-gsettings1.0 2>/dev/null | grep "^Status:.*installed" || true)
+log_line "libgsettings-qt1 installed: ${HAS_LIB:-no}"
+log_line "qml-module-gsettings1.0 installed: ${HAS_QML:-no}"
+
+# Install (lib dulu, lalu qml)
+RC=0
+if [ -n "$HAS_LIB" ]; then
+    ui_print "libgsettings-qt1 sudah terpasang, skip."
+else
+    ui_print "Install libgsettings-qt1..."
+    cp "$DEB1" /data/tmp/ 2>/dev/null || mkdir -p /data/tmp
+    cp "$DEB1" /data/tmp/libgsettings-qt1_0.2-4_arm64.deb
+    chroot /data dpkg -i /tmp/libgsettings-qt1_0.2-4_arm64.deb >>"$INSTALLER_LOG" 2>&1
+    RC=$?
+    log_line "dpkg libgsettings-qt1 rc=$RC"
+    rm -f /data/tmp/libgsettings-qt1_0.2-4_arm64.deb 2>/dev/null || true
+    if [ $RC -ne 0 ]; then
+        ui_print "GAGAL install libgsettings-qt1 (rc=$RC). Lihat log."
+        log_line "Exit status: $RC"
+        exit $RC
+    fi
+fi
+
+if [ -n "$HAS_QML" ]; then
+    ui_print "qml-module-gsettings1.0 sudah terpasang, skip."
+else
+    ui_print "Install qml-module-gsettings1.0..."
+    cp "$DEB2" /data/tmp/qml-module-gsettings1.0_0.2-4_arm64.deb
+    chroot /data dpkg -i /tmp/qml-module-gsettings1.0_0.2-4_arm64.deb >>"$INSTALLER_LOG" 2>&1
+    RC=$?
+    log_line "dpkg qml-module-gsettings1.0 rc=$RC"
+    rm -f /data/tmp/qml-module-gsettings1.0_0.2-4_arm64.deb 2>/dev/null || true
+    if [ $RC -ne 0 ]; then
+        ui_print "GAGAL install qml-module-gsettings1.0 (rc=$RC). Lihat log."
+        log_line "Exit status: $RC"
+        exit $RC
+    fi
+fi
+
+# Verifikasi
+ui_print "Verifikasi..."
+V1=$(chroot /data dpkg -s libgsettings-qt1 2>/dev/null | grep "^Status:" | head -1)
+V2=$(chroot /data dpkg -s qml-module-gsettings1.0 2>/dev/null | grep "^Status:" | head -1)
+log_line "verify libgsettings-qt1: ${V1:-missing}"
+log_line "verify qml-module-gsettings1.0: ${V2:-missing}"
+ui_print "libgsettings-qt1: ${V1:-missing}"
+ui_print "qml-module-gsettings1.0: ${V2:-missing}"
+
+if echo "$V2" | grep -q "install ok installed"; then
+    ui_print "SUKSES. Reboot ke UTROOT lalu coba buka Settings."
+    log_line "RESULT: SUCCESS"
+else
+    ui_print "PERINGATAN: status paket belum 'install ok installed'."
+    log_line "RESULT: WARNING"
+fi
+
+log_line "=== END ==="
+exit 0

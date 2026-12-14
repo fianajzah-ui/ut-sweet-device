@@ -1,0 +1,4 @@
+ui_print("UTROOT Settings GSettings Fix V1");
+ui_print("Memasang qml-module-gsettings1.0 (GSettings QML) ke /data");
+ui_print("PERINGATAN: ini mengubah /data (dpkg install).");
+ui_print("Selesai.");
