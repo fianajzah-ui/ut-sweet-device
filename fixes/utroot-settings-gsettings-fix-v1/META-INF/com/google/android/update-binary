@@ -133,12 +133,14 @@ fi
 TMPD="/tmp/utroot_gsettings_fix_v1"
 mkdir -p "$TMPD"
 ui_print "Mengekstrak paket .deb dari ZIP..."
-unzip -o -j "$ZIPFILE" 'files/libgsettings-qt1_0.2-4_arm64.deb' -d "$TMPD" >/dev/null 2>&1
-unzip -o -j "$ZIPFILE" 'files/qml-module-gsettings1.0_0.2-4_arm64.deb' -d "$TMPD" >/dev/null 2>&1
+unzip -o -j "$ZIPFILE" 'files/libgsettings-qt1_1.1.1+0~20260429063039.31+ubports24.04.2~1.gbp9c5e01_arm64.deb' -d "$TMPD" >/dev/null 2>&1
+unzip -o -j "$ZIPFILE" 'files/qml-module-gsettings_1.1.1+0~20260429063039.31+ubports24.04.2~1.gbp9c5e01_arm64.deb' -d "$TMPD" >/dev/null 2>&1
+unzip -o -j "$ZIPFILE" 'files/qml-module-gsettings1.0_1.1.1+0~20260429063039.31+ubports24.04.2~1.gbp9c5e01_arm64.deb' -d "$TMPD" >/dev/null 2>&1
 
-DEB1="$TMPD/libgsettings-qt1_0.2-4_arm64.deb"
-DEB2="$TMPD/qml-module-gsettings1.0_0.2-4_arm64.deb"
-if [ ! -f "$DEB1" ] || [ ! -f "$DEB2" ]; then
+DEB_LIB="$TMPD/libgsettings-qt1_1.1.1+0~20260429063039.31+ubports24.04.2~1.gbp9c5e01_arm64.deb"
+DEB_QML="$TMPD/qml-module-gsettings_1.1.1+0~20260429063039.31+ubports24.04.2~1.gbp9c5e01_arm64.deb"
+DEB_QML10="$TMPD/qml-module-gsettings1.0_1.1.1+0~20260429063039.31+ubports24.04.2~1.gbp9c5e01_arm64.deb"
+if [ ! -f "$DEB_LIB" ] || [ ! -f "$DEB_QML" ] || [ ! -f "$DEB_QML10" ]; then
     ui_print "GAGAL: paket .deb tidak bisa diekstrak dari ZIP."
     log_line "Exit status: 1 (extract failed)"
     exit 1
@@ -150,7 +152,6 @@ for _d in /usr/bin/dpkg /bin/dpkg /usr/sbin/dpkg; do
     if [ -x "/data$_d" ]; then DPKG_BIN="$_d"; break; fi
 done
 if [ -z "$DPKG_BIN" ]; then
-    # coba deteksi via chroot PATH
     if chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin command -v dpkg" >/dev/null 2>&1; then
         DPKG_BIN=$(chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin command -v dpkg" 2>/dev/null | tr -d '\r')
     fi
@@ -162,55 +163,59 @@ if [ -z "$DPKG_BIN" ]; then
 fi
 log_line "DPKG_BIN=$DPKG_BIN"
 
-# Cek apakah sudah terpasang
-HAS_LIB=$(chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -s libgsettings-qt1" 2>/dev/null | grep "^Status:.*installed" || true)
-HAS_QML=$(chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -s qml-module-gsettings1.0" 2>/dev/null | grep "^Status:.*installed" || true)
-log_line "libgsettings-qt1 installed: ${HAS_LIB:-no}"
-log_line "qml-module-gsettings1.0 installed: ${HAS_QML:-no}"
+# Bersihkan state rusak dari percobaan sebelumnya (jika ada)
+BROKEN=$(chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -s qml-module-gsettings1.0" 2>/dev/null | grep "^Status:" | head -1)
+log_line "status qml-module-gsettings1.0 sebelum: ${BROKEN:-missing}"
+if echo "$BROKEN" | grep -q "half-installed\|unpacked\|config-files"; then
+    ui_print "Membersihkan state paket rusak (qml-module-gsettings1.0)..."
+    chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN --remove --force-remove-reinstreq qml-module-gsettings1.0" >>"$INSTALLER_LOG" 2>&1 || true
+fi
 
-# Install (lib dulu, lalu qml)
+HAS_LIB=$(chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -s libgsettings-qt1" 2>/dev/null | grep "^Status:.*installed" || true)
+HAS_QML=$(chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -s qml-module-gsettings" 2>/dev/null | grep "^Status:.*installed" || true)
+HAS_QML10=$(chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -s qml-module-gsettings1.0" 2>/dev/null | grep "^Status:.*installed" || true)
+log_line "libgsettings-qt1 installed: ${HAS_LIB:-no}"
+log_line "qml-module-gsettings installed: ${HAS_QML:-no}"
+log_line "qml-module-gsettings1.0 installed: ${HAS_QML10:-no}"
+
 RC=0
+mkdir -p /data/tmp
+# lib (biasanya sudah ada; install hanya jika belum)
 if [ -n "$HAS_LIB" ]; then
     ui_print "libgsettings-qt1 sudah terpasang, skip."
 else
-    ui_print "Install libgsettings-qt1..."
-    cp "$DEB1" /data/tmp/ 2>/dev/null || mkdir -p /data/tmp
-    cp "$DEB1" /data/tmp/libgsettings-qt1_0.2-4_arm64.deb
-    chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -i /tmp/libgsettings-qt1_0.2-4_arm64.deb" >>"$INSTALLER_LOG" 2>&1
-    RC=$?
-    log_line "dpkg libgsettings-qt1 rc=$RC"
-    rm -f /data/tmp/libgsettings-qt1_0.2-4_arm64.deb 2>/dev/null || true
-    if [ $RC -ne 0 ]; then
-        ui_print "GAGAL install libgsettings-qt1 (rc=$RC). Lihat log."
-        log_line "Exit status: $RC"
-        exit $RC
-    fi
+    ui_print "Install libgsettings-qt1 (UBports 1.1.1)..."
+    cp "$DEB_LIB" /data/tmp/
+    chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -i /tmp/$(basename "$DEB_LIB")" >>"$INSTALLER_LOG" 2>&1
+    RC=$?; log_line "dpkg libgsettings-qt1 rc=$RC"; rm -f "/data/tmp/$(basename "$DEB_LIB")"
+    if [ $RC -ne 0 ]; then ui_print "GAGAL install libgsettings-qt1 (rc=$RC). Lihat log."; log_line "Exit status: $RC"; exit $RC; fi
 fi
 
-if [ -n "$HAS_QML" ]; then
-    ui_print "qml-module-gsettings1.0 sudah terpasang, skip."
-else
-    ui_print "Install qml-module-gsettings1.0..."
-    cp "$DEB2" /data/tmp/qml-module-gsettings1.0_0.2-4_arm64.deb
-    chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -i /tmp/qml-module-gsettings1.0_0.2-4_arm64.deb" >>"$INSTALLER_LOG" 2>&1
-    RC=$?
-    log_line "dpkg qml-module-gsettings1.0 rc=$RC"
-    rm -f /data/tmp/qml-module-gsettings1.0_0.2-4_arm64.deb 2>/dev/null || true
-    if [ $RC -ne 0 ]; then
-        ui_print "GAGAL install qml-module-gsettings1.0 (rc=$RC). Lihat log."
-        log_line "Exit status: $RC"
-        exit $RC
-    fi
-fi
+# qml-module-gsettings (paket utama)
+ui_print "Install qml-module-gsettings (UBports 1.1.1)..."
+cp "$DEB_QML" /data/tmp/
+chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -i /tmp/$(basename "$DEB_QML")" >>"$INSTALLER_LOG" 2>&1
+RC=$?; log_line "dpkg qml-module-gsettings rc=$RC"; rm -f "/data/tmp/$(basename "$DEB_QML")"
+if [ $RC -ne 0 ]; then ui_print "GAGAL install qml-module-gsettings (rc=$RC). Lihat log."; log_line "Exit status: $RC"; exit $RC; fi
+
+# qml-module-gsettings1.0 (transitional/compat, menyediakan nama QML 1.0)
+ui_print "Install qml-module-gsettings1.0 (UBports 1.1.1)..."
+cp "$DEB_QML10" /data/tmp/
+chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -i /tmp/$(basename "$DEB_QML10")" >>"$INSTALLER_LOG" 2>&1
+RC=$?; log_line "dpkg qml-module-gsettings1.0 rc=$RC"; rm -f "/data/tmp/$(basename "$DEB_QML10")"
+if [ $RC -ne 0 ]; then ui_print "GAGAL install qml-module-gsettings1.0 (rc=$RC). Lihat log."; log_line "Exit status: $RC"; exit $RC; fi
 
 # Verifikasi
 ui_print "Verifikasi..."
 V1=$(chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -s libgsettings-qt1" 2>/dev/null | grep "^Status:" | head -1)
-V2=$(chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -s qml-module-gsettings1.0" 2>/dev/null | grep "^Status:" | head -1)
+V2=$(chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -s qml-module-gsettings" 2>/dev/null | grep "^Status:" | head -1)
+V3=$(chroot /data /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin $DPKG_BIN -s qml-module-gsettings1.0" 2>/dev/null | grep "^Status:" | head -1)
 log_line "verify libgsettings-qt1: ${V1:-missing}"
-log_line "verify qml-module-gsettings1.0: ${V2:-missing}"
+log_line "verify qml-module-gsettings: ${V2:-missing}"
+log_line "verify qml-module-gsettings1.0: ${V3:-missing}"
 ui_print "libgsettings-qt1: ${V1:-missing}"
-ui_print "qml-module-gsettings1.0: ${V2:-missing}"
+ui_print "qml-module-gsettings: ${V2:-missing}"
+ui_print "qml-module-gsettings1.0: ${V3:-missing}"
 
 if echo "$V2" | grep -q "install ok installed"; then
     ui_print "SUKSES. Reboot ke UTROOT lalu coba buka Settings."
