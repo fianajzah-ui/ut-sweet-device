@@ -1,0 +1,139 @@
+name: Build UT Installer ZIP (with UTROOT rootfs)
+
+on:
+  workflow_dispatch:
+    inputs:
+      rootfs_run_id:
+        description: 'Run ID dari build-rootfs-only.yml (wajib/isi untuk ambil rootfs terbaru)'
+        required: false
+      kernel_run_id:
+        description: 'Run ID dari build-kernel-pmos.yml (opsional)'
+        required: false
+
+jobs:
+  build-zip:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mtools dosfstools zip unzip
+
+      - name: Resolve run IDs
+        id: ids
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ROOTFS_RUN_ID: ${{ inputs.rootfs_run_id }}
+          KERNEL_RUN_ID: ${{ inputs.kernel_run_id }}
+        run: |
+          set -euo pipefail
+          rootfs_run_id="$ROOTFS_RUN_ID"
+          if [ -z "$rootfs_run_id" ]; then
+            rootfs_run_id="$(gh run list -R "$GITHUB_REPOSITORY" --workflow=build-rootfs-only.yml --branch=build-v3 --status=success --limit=1 --json databaseId --jq '.[0].databaseId')"
+          fi
+          if [ -z "$rootfs_run_id" ] || [ "$rootfs_run_id" = "null" ]; then
+            echo "ERROR: rootfs run ID tidak ditemukan" >&2
+            exit 1
+          fi
+          kernel_run_id="$KERNEL_RUN_ID"
+          if [ -z "$kernel_run_id" ]; then
+            kernel_run_id="$(gh run list -R "$GITHUB_REPOSITORY" --workflow=build-kernel-pmos.yml --branch=main --status=success --limit=1 --json databaseId --jq '.[0].databaseId')"
+          fi
+          if [ -z "$kernel_run_id" ] || [ "$kernel_run_id" = "null" ]; then
+            echo "ERROR: kernel run ID tidak ditemukan" >&2
+            exit 1
+          fi
+          echo "rootfs_run_id=$rootfs_run_id" >> "$GITHUB_OUTPUT"
+          echo "kernel_run_id=$kernel_run_id" >> "$GITHUB_OUTPUT"
+
+      - name: Download Kernel Artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KERNEL_RUN_ID: ${{ steps.ids.outputs.kernel_run_id }}
+        run: |
+          mkdir -p kernel-files
+          gh run download "$KERNEL_RUN_ID" -R "$GITHUB_REPOSITORY" -n kernel-sm7150-pmos -D kernel-files
+
+      - name: Download Rootfs Artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ROOTFS_RUN_ID: ${{ steps.ids.outputs.rootfs_run_id }}
+        run: |
+          mkdir -p rootfs-files
+          gh run download "$ROOTFS_RUN_ID" -R "$GITHUB_REPOSITORY" -n "ut-sweet-rootfs-only-${ROOTFS_RUN_ID}" -D rootfs-files
+          ls -lah rootfs-files
+          test -s rootfs-files/ut-sweet-sweet-utroot.ext4
+
+      - name: Siapkan file ESP
+        run: |
+          mkdir -p esp-build
+          cp kernel-files/vmlinuz.efi esp-build/
+          cp kernel-files/dts/qcom/sm7150-xiaomi-sweet.dtb esp-build/
+          find . -name "initramfs.cpio.gz" -exec cp {} esp-build/ \; | head -n 1 || true
+          find . -name "BOOTAA64.EFI" -exec cp {} esp-build/ \; | head -n 1 || true
+          test -f esp-build/initramfs.cpio.gz
+          test -f esp-build/BOOTAA64.EFI
+
+      - name: Buat Image ESP (FAT32)
+        run: |
+          cd esp-build
+          dd if=/dev/zero of=esp.img bs=1M count=64
+          mkfs.fat -F 32 esp.img
+          mmd -i esp.img ::/EFI
+          mmd -i esp.img ::/EFI/BOOT
+          mmd -i esp.img ::/dtbs
+          mmd -i esp.img ::/dtbs/qcom
+          mmd -i esp.img ::/loader
+          mmd -i esp.img ::/loader/entries
+          mcopy -i esp.img vmlinuz.efi ::/
+          mcopy -i esp.img initramfs.cpio.gz ::/
+          mcopy -i esp.img BOOTAA64.EFI ::/EFI/BOOT/
+          mcopy -i esp.img sm7150-xiaomi-sweet.dtb ::/dtbs/qcom/
+          cat > ubuntu.conf << 'EOF'
+          title Ubuntu Touch (sweet)
+          linux /vmlinuz.efi
+          initrd /initramfs.cpio.gz
+          devicetree /dtbs/qcom/sm7150-xiaomi-sweet.dtb
+          options root=LABEL=UTROOT rootfstype=ext4 rootwait rw
+          EOF
+          mcopy -i esp.img ubuntu.conf ::/loader/entries/
+          echo "timeout 3" > loader.conf
+          mcopy -i esp.img loader.conf ::/loader/
+
+      - name: Siapkan Paket ZIP Installer
+        run: |
+          mkdir -p zip-build/META-INF/com/google/android
+          cat > zip-build/META-INF/com/google/android/updater-script << 'EOF'
+          ui_print("Memulai instalasi Ubuntu Touch Native (sweet)...");
+          ui_print("Menulis U-Boot ke partisi boot...");
+          package_extract_file("u-boot-sweet-v2-fatfix.img", "/dev/block/by-name/boot");
+          ui_print("Menulis ESP (kernel & initramfs) ke partisi cache...");
+          package_extract_file("esp.img", "/dev/block/by-name/cache");
+          ui_print("Menulis UTROOT ext4 ke partisi userdata (LABEL=UTROOT, ext4)...");
+          package_extract_file("ut-sweet-sweet-utroot.ext4", "/dev/block/by-name/userdata");
+          ui_print("Instalasi selesai. Silakan reboot ke sistem.");
+          EOF
+          cp artifacts/uboot/update-binary zip-build/META-INF/com/google/android/update-binary
+          chmod 755 zip-build/META-INF/com/google/android/update-binary
+          cp u-boot-sweet-v2-fatfix.img zip-build/
+          cp esp-build/esp.img zip-build/
+          cp rootfs-files/ut-sweet-sweet-utroot.ext4 zip-build/
+          ls -lah zip-build/
+
+      - name: Buat ZIP Final
+        run: |
+          cd zip-build
+          zip -0 -r ../ut-sweet-installer-with-rootfs.zip META-INF *.img *.ext4
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ut-sweet-installer-with-rootfs
+          path: ut-sweet-installer-with-rootfs.zip
+          retention-days: 7
