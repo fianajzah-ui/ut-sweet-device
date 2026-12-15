@@ -182,6 +182,8 @@ PACKAGES=(
     libqt5gui5-gles libqt5quick5-gles lomiri-system-settings hfd-service libqt5feedback5-hfd
     gpsd nfcd sensorfw-qt5 deviceinfo-extras mesa-utils libgl1-mesa-dri busybox-static e2fsprogs
     linux-firmware alsa-ucm-conf upower wireless-tools wpasupplicant systemd udev
+    openssh-server
+    lomiri-terminal-app
 )
 
 mkdir -p "$ROOTFS"
@@ -240,6 +242,17 @@ if [[ -d "$FW/modem_pr" ]]; then "${SUDO[@]}" cp -a "$FW/modem_pr" "$ROOTFS/lib/
 "${SUDO[@]}" mkdir -p "$ROOTFS/etc/deviceinfo/devices"
 "${SUDO[@]}" cp "$REPO_ROOT/configs/deviceinfo/sweet.yaml" "$ROOTFS/etc/deviceinfo/devices/sweet.yaml"
 
+# Ensure SSH is installed+enabled in the image (for post-flash diagnosis).
+"${SUDO[@]}" mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants"
+if [[ -e "$ROOTFS/lib/systemd/system/ssh.service" ]]; then
+    "${SUDO[@]}" ln -sfn /lib/systemd/system/ssh.service "$ROOTFS/etc/systemd/system/multi-user.target.wants/ssh.service"
+elif [[ -e "$ROOTFS/usr/lib/systemd/system/ssh.service" ]]; then
+    "${SUDO[@]}" ln -sfn /usr/lib/systemd/system/ssh.service "$ROOTFS/etc/systemd/system/multi-user.target.wants/ssh.service"
+fi
+# Allow password auth for phablet diagnosis (explicit drop-in).
+"${SUDO[@]}" mkdir -p "$ROOTFS/etc/ssh/sshd_config.d"
+printf '%s\n' 'PasswordAuthentication yes' | "${SUDO[@]}" tee "$ROOTFS/etc/ssh/sshd_config.d/99-utroot-enable-password.conf" >/dev/null
+
 # Completeness checks: no runtime/boot claim.
 test -e "$ROOTFS/sbin/init"
 test -e "$ROOTFS/usr/lib/systemd/systemd"
@@ -249,7 +262,7 @@ test -e "$ROOTFS/lib/ld-linux-aarch64.so.1"
 readelf -h "$ROOTFS/usr/lib/systemd/systemd" | grep -q 'Machine:.*AArch64'
 DPKG=(dpkg-query --admindir="$ROOTFS/var/lib/dpkg" --no-pager)
 "${DPKG[@]}" -W -f='${Package}\n' | sort > "$OUT_DIR/rootfs-packages.txt"
-for package in systemd udev ubuntu-touch-mainline ubuntu-touch-core-mainline lomiri-system-settings hfd-service; do
+for package in systemd udev ubuntu-touch-mainline ubuntu-touch-core-mainline lomiri-system-settings hfd-service openssh-server lomiri-terminal-app; do
     grep -qx "$package" "$OUT_DIR/rootfs-packages.txt"
 done
 cp "$ART/manifest.json" "$OUT_DIR/kernel-artifact-manifest.json"
