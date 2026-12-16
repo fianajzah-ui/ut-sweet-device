@@ -1,0 +1,33 @@
+name: Build EGL hook (aarch64)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/egl-hook/**'
+      - '.github/workflows/build-egl-hook.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cross toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+
+      - name: Build
+        run: |
+          mkdir -p out
+          aarch64-linux-gnu-gcc -shared -fPIC -O2 -Wall -Wextra \
+            -o out/libeglhook.so tools/egl-hook/egl_hook.c -ldl
+          file out/libeglhook.so
+          sha256sum out/libeglhook.so | tee out/libeglhook.so.sha256
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: egl-hook-aarch64
+          path: out/
