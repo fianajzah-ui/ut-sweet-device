@@ -10,9 +10,11 @@ typedef void *EGLDisplay;
 typedef void *EGLConfig;
 typedef void *EGLContext;
 typedef void *EGLSurface;
+typedef void *EGLNativeDisplayType;
 typedef void (*__eglMustCastToProperFunctionPointerType)(void);
 typedef int32_t EGLint;
 typedef unsigned int EGLBoolean;
+typedef unsigned int EGLenum;
 #define EGL_FALSE 0
 #define EGL_TRUE  1
 #define EGL_NONE  0x3038
@@ -22,16 +24,10 @@ static void elog(const char *fmt, ...) {
     for (int i = 0; paths[i]; i++) {
         FILE *f = fopen(paths[i], "a");
         if (!f) continue;
-        va_list ap;
-        va_start(ap, fmt);
-        vfprintf(f, fmt, ap);
-        va_end(ap);
-        fprintf(f, "\n");
-        fclose(f);
-        return;
+        va_list ap; va_start(ap, fmt); vfprintf(f, fmt, ap); va_end(ap);
+        fprintf(f, "\n"); fclose(f); return;
     }
 }
-
 static const char *egl_err_str(EGLint e) {
     switch (e) {
         case 0x3000: return "EGL_SUCCESS";
@@ -48,23 +44,53 @@ static const char *egl_err_str(EGLint e) {
         case 0x300B: return "EGL_BAD_NATIVE_WINDOW";
         case 0x300C: return "EGL_BAD_PARAMETER";
         case 0x300D: return "EGL_BAD_SURFACE";
-        default: return "EGL_UNKNOWN";
+        default: return "EGL_OTHER";
     }
 }
 
+typedef EGLDisplay (*PFN_eglGetDisplay)(EGLNativeDisplayType);
+typedef EGLDisplay (*PFN_eglGetPlatformDisplay)(EGLenum, void*, const EGLint*);
+typedef EGLBoolean (*PFN_eglInitialize)(EGLDisplay, EGLint*, EGLint*);
+typedef EGLBoolean (*PFN_eglBindAPI)(EGLenum);
+typedef const char* (*PFN_eglQueryString)(EGLDisplay, EGLint);
+typedef EGLBoolean (*PFN_eglGetConfigs)(EGLDisplay, EGLConfig*, EGLint, EGLint*);
 typedef EGLBoolean (*PFN_eglChooseConfig)(EGLDisplay, const EGLint*, EGLConfig*, EGLint, EGLint*);
 typedef EGLBoolean (*PFN_eglGetConfigAttrib)(EGLDisplay, EGLConfig, EGLint, EGLint*);
 typedef EGLint (*PFN_eglGetError)(void);
 typedef __eglMustCastToProperFunctionPointerType (*PFN_eglGetProcAddress)(const char *);
 
+static PFN_eglGetDisplay real_eglGetDisplay;
+static PFN_eglGetPlatformDisplay real_eglGetPlatformDisplay;
+static PFN_eglInitialize real_eglInitialize;
+static PFN_eglBindAPI real_eglBindAPI;
+static PFN_eglQueryString real_eglQueryString;
+static PFN_eglGetConfigs real_eglGetConfigs;
 static PFN_eglChooseConfig real_eglChooseConfig;
 static PFN_eglGetConfigAttrib real_eglGetConfigAttrib;
 static PFN_eglGetError real_eglGetError;
 static PFN_eglGetProcAddress real_eglGetProcAddress;
 
+static void resolve_real(void) {
+    if (!real_eglGetDisplay) real_eglGetDisplay = (PFN_eglGetDisplay)dlsym(RTLD_NEXT, "eglGetDisplay");
+    if (!real_eglGetPlatformDisplay) real_eglGetPlatformDisplay = (PFN_eglGetPlatformDisplay)dlsym(RTLD_NEXT, "eglGetPlatformDisplay");
+    if (!real_eglInitialize) real_eglInitialize = (PFN_eglInitialize)dlsym(RTLD_NEXT, "eglInitialize");
+    if (!real_eglBindAPI) real_eglBindAPI = (PFN_eglBindAPI)dlsym(RTLD_NEXT, "eglBindAPI");
+    if (!real_eglQueryString) real_eglQueryString = (PFN_eglQueryString)dlsym(RTLD_NEXT, "eglQueryString");
+    if (!real_eglGetConfigs) real_eglGetConfigs = (PFN_eglGetConfigs)dlsym(RTLD_NEXT, "eglGetConfigs");
+    if (!real_eglChooseConfig) real_eglChooseConfig = (PFN_eglChooseConfig)dlsym(RTLD_NEXT, "eglChooseConfig");
+    if (!real_eglGetConfigAttrib) real_eglGetConfigAttrib = (PFN_eglGetConfigAttrib)dlsym(RTLD_NEXT, "eglGetConfigAttrib");
+    if (!real_eglGetError) real_eglGetError = (PFN_eglGetError)dlsym(RTLD_NEXT, "eglGetError");
+    if (!real_eglGetProcAddress) real_eglGetProcAddress = (PFN_eglGetProcAddress)dlsym(RTLD_NEXT, "eglGetProcAddress");
+}
+
 __attribute__((constructor))
 static void hook_init(void) {
-    elog("=== egl_hook v2 loaded pid=%d ===", (int)getpid());
+    elog("=== egl_hook v3 loaded pid=%d ===", (int)getpid());
+    const char *e = getenv("EGL_PLATFORM");
+    if (e) elog("  EGL_PLATFORM=%s", e);
+    e = getenv("WAYLAND_DISPLAY"); if (e) elog("  WAYLAND_DISPLAY=%s", e);
+    e = getenv("MIR_SOCKET"); if (e) elog("  MIR_SOCKET=%s", e);
+    e = getenv("QT_QPA_PLATFORM"); if (e) elog("  QT_QPA_PLATFORM=%s", e);
 }
 
 static void dump_attribs(const EGLint *attrib_list) {
@@ -85,18 +111,74 @@ static void dump_attribs(const EGLint *attrib_list) {
         else if (k == 0x3040) name = " EGL_RENDERABLE_TYPE";
         else if (k == 0x3032) name = " EGL_BUFFER_SIZE";
         else if (k == 0x3031) name = " EGL_SAMPLES";
-        else if (k == 0x3037) name = " EGL_NATIVE_VISUAL_TYPE";
+        else if (k == 0x3038) name = " EGL_CONFORMANT";
         else if (k == 0x3027) name = " EGL_CONFIG_CAVEAT";
-        else if (k == 0x302C) name = " EGL_MAX_PBUFFER_WIDTH";
         elog("  attr 0x%x=%d%s", (unsigned)k, (int)v, name);
     }
 }
 
-static void resolve_real(void) {
-    if (!real_eglChooseConfig) real_eglChooseConfig = (PFN_eglChooseConfig)dlsym(RTLD_NEXT, "eglChooseConfig");
-    if (!real_eglGetConfigAttrib) real_eglGetConfigAttrib = (PFN_eglGetConfigAttrib)dlsym(RTLD_NEXT, "eglGetConfigAttrib");
-    if (!real_eglGetError) real_eglGetError = (PFN_eglGetError)dlsym(RTLD_NEXT, "eglGetError");
-    if (!real_eglGetProcAddress) real_eglGetProcAddress = (PFN_eglGetProcAddress)dlsym(RTLD_NEXT, "eglGetProcAddress");
+EGLDisplay eglGetDisplay(EGLNativeDisplayType native) {
+    resolve_real();
+    EGLDisplay d = real_eglGetDisplay ? real_eglGetDisplay(native) : (EGLDisplay)0;
+    EGLint err = real_eglGetError ? real_eglGetError() : -1;
+    elog("=== eglGetDisplay pid=%d native=%p -> display=%p err=0x%x(%s) ===", (int)getpid(), native, d, (unsigned)err, egl_err_str(err));
+    return d;
+}
+
+EGLDisplay eglGetPlatformDisplay(EGLenum platform, void *native, const EGLint *attrib_list) {
+    resolve_real();
+    EGLDisplay d = (EGLDisplay)0;
+    if (real_eglGetPlatformDisplay) d = real_eglGetPlatformDisplay(platform, native, attrib_list);
+    else if (real_eglGetProcAddress) {
+        PFN_eglGetPlatformDisplay p = (PFN_eglGetPlatformDisplay)real_eglGetProcAddress("eglGetPlatformDisplay");
+        if (p) d = p(platform, native, attrib_list);
+    }
+    EGLint err = real_eglGetError ? real_eglGetError() : -1;
+    elog("=== eglGetPlatformDisplay pid=%d platform=0x%x native=%p -> display=%p err=0x%x(%s) ===", (int)getpid(), (unsigned)platform, native, d, (unsigned)err, egl_err_str(err));
+    return d;
+}
+
+EGLBoolean eglInitialize(EGLDisplay dpy, EGLint *major, EGLint *minor) {
+    resolve_real();
+    EGLint maj=0,min=0;
+    EGLBoolean ret = real_eglInitialize ? real_eglInitialize(dpy, &maj, &min) : EGL_FALSE;
+    EGLint err = real_eglGetError ? real_eglGetError() : -1;
+    elog("=== eglInitialize pid=%d dpy=%p -> ret=%d major=%d minor=%d err=0x%x(%s) ===", (int)getpid(), dpy, (int)ret, (int)maj, (int)min, (unsigned)err, egl_err_str(err));
+    if (major) *major = maj;
+    if (minor) *minor = min;
+    if (ret && real_eglQueryString) {
+        const char *v = real_eglQueryString(dpy, 0x3053); /* EGL_VENDOR */
+        const char *ver = real_eglQueryString(dpy, 0x3054); /* EGL_VERSION */
+        const char *ce = real_eglQueryString(dpy, 0x308D); /* EGL_CLIENT_APIS */
+        const char *ext = real_eglQueryString(dpy, 0x3055); /* EGL_EXTENSIONS */
+        elog("  vendor=%s", v ? v : "(null)");
+        elog("  version=%s", ver ? ver : "(null)");
+        elog("  client_apis=%s", ce ? ce : "(null)");
+        elog("  extensions=%s", ext ? ext : "(null)");
+    }
+    if (ret && real_eglGetConfigs) {
+        EGLint count = -1;
+        EGLBoolean rc = real_eglGetConfigs(dpy, NULL, 0, &count);
+        EGLint err2 = real_eglGetError ? real_eglGetError() : -1;
+        elog("  eglGetConfigs count ret=%d count=%d err=0x%x(%s)", (int)rc, (int)count, (unsigned)err2, egl_err_str(err2));
+    }
+    return ret;
+}
+
+EGLBoolean eglBindAPI(EGLenum api) {
+    resolve_real();
+    EGLBoolean ret = real_eglBindAPI ? real_eglBindAPI(api) : EGL_FALSE;
+    EGLint err = real_eglGetError ? real_eglGetError() : -1;
+    elog("=== eglBindAPI pid=%d api=0x%x -> ret=%d err=0x%x(%s) ===", (int)getpid(), (unsigned)api, (int)ret, (unsigned)err, egl_err_str(err));
+    return ret;
+}
+
+EGLBoolean eglGetConfigs(EGLDisplay dpy, EGLConfig *configs, EGLint config_size, EGLint *num_config) {
+    resolve_real();
+    EGLBoolean ret = real_eglGetConfigs ? real_eglGetConfigs(dpy, configs, config_size, num_config) : EGL_FALSE;
+    EGLint err = real_eglGetError ? real_eglGetError() : -1;
+    elog("=== eglGetConfigs pid=%d dpy=%p cfg_size=%d -> ret=%d num_config=%d err=0x%x(%s) ===", (int)getpid(), dpy, (int)config_size, (int)ret, (num_config?(int)*num_config:-1), (unsigned)err, egl_err_str(err));
+    return ret;
 }
 
 EGLBoolean eglChooseConfig(EGLDisplay dpy, const EGLint *attrib_list,
@@ -131,10 +213,15 @@ EGLBoolean eglChooseConfig(EGLDisplay dpy, const EGLint *attrib_list,
 
 __eglMustCastToProperFunctionPointerType eglGetProcAddress(const char *procname) {
     resolve_real();
-    if (procname && strcmp(procname, "eglChooseConfig") == 0) {
-        elog("=== eglGetProcAddress asked for eglChooseConfig pid=%d ===", (int)getpid());
-        return (__eglMustCastToProperFunctionPointerType)eglChooseConfig;
-    }
+    if (!procname) return (__eglMustCastToProperFunctionPointerType)0;
+    if (strcmp(procname, "eglChooseConfig") == 0) { elog("=== eglGetProcAddress asked for eglChooseConfig pid=%d ===", (int)getpid()); return (__eglMustCastToProperFunctionPointerType)eglChooseConfig; }
+    if (strcmp(procname, "eglGetDisplay") == 0) return (__eglMustCastToProperFunctionPointerType)eglGetDisplay;
+    if (strcmp(procname, "eglGetPlatformDisplay") == 0) return (__eglMustCastToProperFunctionPointerType)eglGetPlatformDisplay;
+    if (strcmp(procname, "eglInitialize") == 0) return (__eglMustCastToProperFunctionPointerType)eglInitialize;
+    if (strcmp(procname, "eglBindAPI") == 0) return (__eglMustCastToProperFunctionPointerType)eglBindAPI;
+    if (strcmp(procname, "eglQueryString") == 0) return (__eglMustCastToProperFunctionPointerType)eglQueryString;
+    if (strcmp(procname, "eglGetConfigs") == 0) return (__eglMustCastToProperFunctionPointerType)eglGetConfigs;
+    if (strcmp(procname, "eglGetPlatformDisplayEXT") == 0) return (__eglMustCastToProperFunctionPointerType)eglGetPlatformDisplay;
     if (real_eglGetProcAddress) return real_eglGetProcAddress(procname);
     return (__eglMustCastToProperFunctionPointerType)dlsym(RTLD_NEXT, procname);
 }
