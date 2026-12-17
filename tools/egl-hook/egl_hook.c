@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <stdint.h>
 #include <string.h>
+#include <stdlib.h>
 
 typedef void *EGLDisplay;
 typedef void *EGLConfig;
