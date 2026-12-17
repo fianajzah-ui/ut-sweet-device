@@ -71,27 +71,42 @@ static PFN_eglGetConfigAttrib real_eglGetConfigAttrib;
 static PFN_eglGetError real_eglGetError;
 static PFN_eglGetProcAddress real_eglGetProcAddress;
 
+static void *sym(const char *name) {
+    void *p = dlsym(RTLD_NEXT, name);
+    if (!p) p = dlsym(RTLD_DEFAULT, name);
+    return p;
+}
 static void resolve_real(void) {
-    if (!real_eglGetDisplay) real_eglGetDisplay = (PFN_eglGetDisplay)dlsym(RTLD_NEXT, "eglGetDisplay");
-    if (!real_eglGetPlatformDisplay) real_eglGetPlatformDisplay = (PFN_eglGetPlatformDisplay)dlsym(RTLD_NEXT, "eglGetPlatformDisplay");
-    if (!real_eglInitialize) real_eglInitialize = (PFN_eglInitialize)dlsym(RTLD_NEXT, "eglInitialize");
-    if (!real_eglBindAPI) real_eglBindAPI = (PFN_eglBindAPI)dlsym(RTLD_NEXT, "eglBindAPI");
-    if (!real_eglQueryString) real_eglQueryString = (PFN_eglQueryString)dlsym(RTLD_NEXT, "eglQueryString");
-    if (!real_eglGetConfigs) real_eglGetConfigs = (PFN_eglGetConfigs)dlsym(RTLD_NEXT, "eglGetConfigs");
-    if (!real_eglChooseConfig) real_eglChooseConfig = (PFN_eglChooseConfig)dlsym(RTLD_NEXT, "eglChooseConfig");
-    if (!real_eglGetConfigAttrib) real_eglGetConfigAttrib = (PFN_eglGetConfigAttrib)dlsym(RTLD_NEXT, "eglGetConfigAttrib");
-    if (!real_eglGetError) real_eglGetError = (PFN_eglGetError)dlsym(RTLD_NEXT, "eglGetError");
-    if (!real_eglGetProcAddress) real_eglGetProcAddress = (PFN_eglGetProcAddress)dlsym(RTLD_NEXT, "eglGetProcAddress");
+    if (!real_eglGetDisplay) real_eglGetDisplay = (PFN_eglGetDisplay)sym("eglGetDisplay");
+    if (!real_eglGetPlatformDisplay) real_eglGetPlatformDisplay = (PFN_eglGetPlatformDisplay)sym("eglGetPlatformDisplay");
+    if (!real_eglInitialize) real_eglInitialize = (PFN_eglInitialize)sym("eglInitialize");
+    if (!real_eglBindAPI) real_eglBindAPI = (PFN_eglBindAPI)sym("eglBindAPI");
+    if (!real_eglQueryString) real_eglQueryString = (PFN_eglQueryString)sym("eglQueryString");
+    if (!real_eglGetConfigs) real_eglGetConfigs = (PFN_eglGetConfigs)sym("eglGetConfigs");
+    if (!real_eglChooseConfig) real_eglChooseConfig = (PFN_eglChooseConfig)sym("eglChooseConfig");
+    if (!real_eglGetConfigAttrib) real_eglGetConfigAttrib = (PFN_eglGetConfigAttrib)sym("eglGetConfigAttrib");
+    if (!real_eglGetError) real_eglGetError = (PFN_eglGetError)sym("eglGetError");
+    if (!real_eglGetProcAddress) real_eglGetProcAddress = (PFN_eglGetProcAddress)sym("eglGetProcAddress");
 }
 
 __attribute__((constructor))
 static void hook_init(void) {
+    resolve_real();
     elog("=== egl_hook v3 loaded pid=%d ===", (int)getpid());
     const char *e = getenv("EGL_PLATFORM");
-    if (e) elog("  EGL_PLATFORM=%s", e);
-    e = getenv("WAYLAND_DISPLAY"); if (e) elog("  WAYLAND_DISPLAY=%s", e);
-    e = getenv("MIR_SOCKET"); if (e) elog("  MIR_SOCKET=%s", e);
-    e = getenv("QT_QPA_PLATFORM"); if (e) elog("  QT_QPA_PLATFORM=%s", e);
+    elog("  EGL_PLATFORM=%s", e ? e : "(unset)");
+    e = getenv("WAYLAND_DISPLAY"); elog("  WAYLAND_DISPLAY=%s", e ? e : "(unset)");
+    e = getenv("MIR_SOCKET"); elog("  MIR_SOCKET=%s", e ? e : "(unset)");
+    e = getenv("QT_QPA_PLATFORM"); elog("  QT_QPA_PLATFORM=%s", e ? e : "(unset)");
+    /* EGL_NO_DISPLAY query (EGL 1.5) */
+    if (real_eglQueryString) {
+        const char *ext = real_eglQueryString((EGLDisplay)0, 0x3055); /* EGL_EXTENSIONS */
+        EGLint err = real_eglGetError ? real_eglGetError() : -1;
+        elog("  EGL_NO_DISPLAY extensions err=0x%x(%s): %s", (unsigned)err, egl_err_str(err), ext ? ext : "(null)");
+    } else {
+        elog("  eglQueryString not resolved at init");
+    }
+    elog("  real_eglGetError=%p real_eglGetPlatformDisplay=%p", (void*)real_eglGetError, (void*)real_eglGetPlatformDisplay);
 }
 
 static void dump_attribs(const EGLint *attrib_list) {
