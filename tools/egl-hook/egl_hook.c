@@ -220,7 +220,6 @@ __eglMustCastToProperFunctionPointerType eglGetProcAddress(const char *procname)
     if (strcmp(procname, "eglGetPlatformDisplay") == 0) return (__eglMustCastToProperFunctionPointerType)eglGetPlatformDisplay;
     if (strcmp(procname, "eglInitialize") == 0) return (__eglMustCastToProperFunctionPointerType)eglInitialize;
     if (strcmp(procname, "eglBindAPI") == 0) return (__eglMustCastToProperFunctionPointerType)eglBindAPI;
-    if (strcmp(procname, "eglQueryString") == 0) return (__eglMustCastToProperFunctionPointerType)eglQueryString;
     if (strcmp(procname, "eglGetConfigs") == 0) return (__eglMustCastToProperFunctionPointerType)eglGetConfigs;
     if (strcmp(procname, "eglGetPlatformDisplayEXT") == 0) return (__eglMustCastToProperFunctionPointerType)eglGetPlatformDisplay;
     if (real_eglGetProcAddress) return real_eglGetProcAddress(procname);
