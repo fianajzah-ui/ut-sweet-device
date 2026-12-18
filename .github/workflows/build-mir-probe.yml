@@ -33,7 +33,7 @@ jobs:
               apt-get update
               apt-cache search "^libmir|^mir" | sort || true
               apt-cache pkgnames | grep mir | sort || true
-              apt-get install -y build-essential pkg-config libegl1-mesa-dev libgles2-mesa-dev \
+              apt-get install -y build-essential pkg-config file libegl1-mesa-dev libgles2-mesa-dev \
                 $(apt-cache pkgnames | grep -E "^libmir(client|1client|common|cookie|core).*-dev$" | tr "\n" " ") || true
               apt-get install -y libmirclient-dev 2>/dev/null || true
               apt-get install -y libmir1client-dev 2>/dev/null || true
