@@ -1,4 +1,5 @@
 name: Build Mir format probe hook (aarch64)
+# retrigger after unrelated workflow YAML fix
 
 on:
   workflow_dispatch:
