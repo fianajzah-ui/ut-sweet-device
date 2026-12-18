@@ -10,17 +10,19 @@
 #define XRGB8888_FOURCC 0x34325258u
 
 static FILE *g_log;
+static int g_log_ready = 0;
 static void ensure_log(void){
-    if (g_log) return;
+    if (g_log_ready) return;
+    g_log_ready = 1;
     const char *p = getenv("NVIDFIX_LOG");
     if (!p || !*p) p = "/home/phablet/utroot-egl-debug/nvidfix-hook.log";
     g_log = fopen(p, "a");
     if (!g_log) g_log = stderr;
 }
-__attribute__((constructor)) static void init_nvidfix(void){ ensure_log(); fprintf(g_log, "[NVIDFIX] init pid=%d\n", (int)getpid()); fflush(g_log); }
 
 static void plog(const char *fmt, ...) {
     ensure_log();
+    if (!g_log) return;
     va_list ap; va_start(ap, fmt); vfprintf(g_log, fmt, ap); va_end(ap);
     fflush(g_log);
     va_list ap2; va_start(ap2, fmt); vfprintf(stderr, fmt, ap2); va_end(ap2);
