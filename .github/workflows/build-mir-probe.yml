@@ -1,0 +1,46 @@
+name: Build Mir EGL probe (aarch64)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/mir-probe/**'
+      - '.github/workflows/build-mir-probe.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install qemu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static binfmt-support
+
+      - name: Build in arm64 noble container
+        run: |
+          mkdir -p out
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD:/src" -w /src ubuntu:24.04 bash -lc '
+              set -e
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y ca-certificates curl gnupg
+              mkdir -p /etc/apt/keyrings
+              curl -fsSL https://repo.ubports.com/keyring.gpg -o /etc/apt/keyrings/ubports.gpg
+              echo "deb [signed-by=/etc/apt/keyrings/ubports.gpg] http://repo.ubports.com/ noble main" > /etc/apt/sources.list.d/ubports.list
+              apt-get update
+              apt-get install -y build-essential pkg-config libmirclient-dev libegl1-mesa-dev libgles2-mesa-dev
+              pkg-config --cflags --libs mirclient egl glesv2 || true
+              gcc -O2 -Wall -Wextra -o /src/out/mir_egl_probe /src/tools/mir-probe/mir_egl_probe.c $(pkg-config --cflags --libs mirclient egl glesv2)
+              file /src/out/mir_egl_probe
+              ldd /src/out/mir_egl_probe || true
+              sha256sum /src/out/mir_egl_probe | tee /src/out/mir_egl_probe.sha256
+            '
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mir-egl-probe-aarch64
+          path: out/
