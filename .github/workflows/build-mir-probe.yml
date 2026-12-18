@@ -31,8 +31,10 @@ jobs:
               curl -fsSL https://repo2.ubports.com/keyring.gpg -o /etc/apt/keyrings/ubports.gpg
               echo "deb [signed-by=/etc/apt/keyrings/ubports.gpg] https://repo2.ubports.com/ 24.04-2.x main" > /etc/apt/sources.list.d/ubports.list
               apt-get update
-              apt-get install -y build-essential pkg-config libmirclient-dev libegl1-mesa-dev libgles2-mesa-dev
-              pkg-config --cflags --libs mirclient egl glesv2 || true
+              apt-cache search mirclient | sort || true
+              apt-get install -y build-essential pkg-config libegl1-mesa-dev libgles2-mesa-dev                 libmirclient-dev || apt-get install -y build-essential pkg-config libegl1-mesa-dev libgles2-mesa-dev                 libmir1client-dev
+              pkg-config --list-all | grep mir || true
+              pkg-config --cflags --libs mirclient egl glesv2 || pkg-config --cflags --libs mirclient1 egl glesv2 || true
               gcc -O2 -Wall -Wextra -o /src/out/mir_egl_probe /src/tools/mir-probe/mir_egl_probe.c $(pkg-config --cflags --libs mirclient egl glesv2)
               file /src/out/mir_egl_probe
               ldd /src/out/mir_egl_probe || true
