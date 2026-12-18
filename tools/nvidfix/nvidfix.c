@@ -4,6 +4,7 @@
 #include <stdarg.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdlib.h>
 
 /* EGL types (avoid header dependency issues) */
 typedef void *EGLDisplay;
@@ -15,6 +16,9 @@ typedef unsigned int EGLBoolean;
 
 #define EGL_NATIVE_VISUAL_ID 0x302E
 #define EGL_ALPHA_SIZE       0x3021
+#define EGL_RED_SIZE         0x3024
+#define EGL_GREEN_SIZE       0x3023
+#define EGL_BLUE_SIZE        0x3022
 #define EGL_CONFIG_ID        0x3028
 #define EGL_NONE             0x3038
 #define EGL_FALSE            0
@@ -115,7 +119,7 @@ EGLBoolean eglChooseConfig(EGLDisplay dpy, const EGLint *attribs, EGLConfig *cfg
             real_eglGetConfigAttrib(dpy, cfgs[i], EGL_RED_SIZE, &r);
             real_eglGetConfigAttrib(dpy, cfgs[i], EGL_GREEN_SIZE, &g);
             real_eglGetConfigAttrib(dpy, cfgs[i], EGL_BLUE_SIZE, &b);
-            plog("[NVIDFIX]   cfg[%d] id=%d alpha=%d nvid_orig=0x%x RGBA=%d/%d/%d/%d\n", i, id, (int)alpha, (unsigned)nv, r,g,b,a);
+            plog("[NVIDFIX]   cfg[%d] id=%d alpha=%d nvid_orig=0x%x RGBA=%d/%d/%d/%d\n", i, id, (int)alpha, (unsigned)nv, r,g,b,(int)alpha);
         }
     }
     return ret;
