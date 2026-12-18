@@ -1,0 +1,41 @@
+name: Build pbufix2 shim (aarch64)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/pbufix2/**'
+      - '.github/workflows/build-pbufix2.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build in arm64 noble container
+        run: |
+          mkdir -p out
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD:/src" -w /src ubuntu:24.04 bash -lc '
+              set -e
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y build-essential pkg-config file libegl1-mesa-dev
+              gcc -shared -fPIC -O2 -Wall -Wextra -o /src/out/libpbufix2.so /src/tools/pbufix2/pbufix2.c $(pkg-config --cflags egl) -ldl
+              file /src/out/libpbufix2.so
+              nm -D /src/out/libpbufix2.so | grep -E "eglChooseConfig|eglCreatePbufferSurface|eglCreateWindowSurface|eglMakeCurrent|eglDestroySurface|eglQuerySurface|eglSwapBuffers|eglBindTexImage|eglReleaseTexImage" || true
+              readelf -d /src/out/libpbufix2.so | grep NEEDED
+              sha256sum /src/out/libpbufix2.so | tee /src/out/libpbufix2.so.sha256
+            '
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pbufix2-aarch64
+          path: out/
