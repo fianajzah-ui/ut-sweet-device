@@ -4,13 +4,32 @@
 #include <stdarg.h>
 #include <string.h>
 #include <unistd.h>
-#include <EGL/egl.h>
 
-#define ARGB8888_FOURCC 0x34325241u
-#define XRGB8888_FOURCC 0x34325258u
+/* EGL types (avoid header dependency issues) */
+typedef void *EGLDisplay;
+typedef void *EGLConfig;
+typedef void *EGLSurface;
+typedef void *EGLNativeWindowType;
+typedef int   EGLint;
+typedef unsigned int EGLBoolean;
+
+#define EGL_NATIVE_VISUAL_ID 0x302E
+#define EGL_ALPHA_SIZE       0x3021
+#define EGL_CONFIG_ID        0x3028
+#define EGL_NONE             0x3038
+#define EGL_FALSE            0
+#define ARGB8888_FOURCC 0x34325241u /* AR24 */
+#define XRGB8888_FOURCC 0x34325258u /* XR24 */
 
 static FILE *g_log;
 static int g_log_ready = 0;
+static int nvid_log_count = 0;
+
+static EGLBoolean (*real_eglGetConfigAttrib)(EGLDisplay, EGLConfig, EGLint, EGLint*) = NULL;
+static EGLBoolean (*real_eglChooseConfig)(EGLDisplay, const EGLint*, EGLConfig*, EGLint, EGLint*) = NULL;
+static EGLBoolean (*real_eglGetConfigs)(EGLDisplay, EGLConfig*, EGLint, EGLint*) = NULL;
+static EGLSurface (*real_eglCreateWindowSurface)(EGLDisplay, EGLConfig, EGLNativeWindowType, const EGLint*) = NULL;
+
 static void ensure_log(void){
     if (g_log_ready) return;
     g_log_ready = 1;
@@ -40,34 +59,33 @@ static void *resolve_sym(const char *name, const char *lib_fallback) {
     return NULL;
 }
 
-static EGLBoolean (*real_eglGetConfigAttrib)(EGLDisplay, EGLConfig, EGLint, EGLint*) = NULL;
-static EGLBoolean (*real_eglChooseConfig)(EGLDisplay, const EGLint*, EGLConfig*, EGLint, EGLint*) = NULL;
-static EGLBoolean (*real_eglGetConfigs)(EGLDisplay, EGLConfig*, EGLint, EGLint*) = NULL;
-
 static void ensure_real(void) {
     if (!real_eglGetConfigAttrib) real_eglGetConfigAttrib = (EGLBoolean (*)(EGLDisplay,EGLConfig,EGLint,EGLint*))resolve_sym("eglGetConfigAttrib", "libEGL.so.1");
     if (!real_eglChooseConfig) real_eglChooseConfig = (EGLBoolean (*)(EGLDisplay,const EGLint*,EGLConfig*,EGLint,EGLint*))resolve_sym("eglChooseConfig", "libEGL.so.1");
     if (!real_eglGetConfigs) real_eglGetConfigs = (EGLBoolean (*)(EGLDisplay,EGLConfig*,EGLint,EGLint*))resolve_sym("eglGetConfigs", "libEGL.so.1");
+    if (!real_eglCreateWindowSurface) real_eglCreateWindowSurface = (EGLSurface (*)(EGLDisplay,EGLConfig,EGLNativeWindowType,const EGLint*))resolve_sym("eglCreateWindowSurface", "libEGL.so.1");
 }
 
 EGLBoolean eglGetConfigAttrib(EGLDisplay dpy, EGLConfig cfg, EGLint attr, EGLint *value) {
     ensure_real();
     if (!real_eglGetConfigAttrib) { if (value) *value = 0; return EGL_FALSE; }
     EGLBoolean ret = real_eglGetConfigAttrib(dpy, cfg, attr, value);
-    if (attr == EGL_NATIVE_VISUAL_ID && value) {
+    if (attr == EGL_NATIVE_VISUAL_ID && ret && value) {
         EGLint orig = *value;
+        EGLint alpha = -1;
+        real_eglGetConfigAttrib(dpy, cfg, EGL_ALPHA_SIZE, &alpha);
+        EGLint patched = (alpha > 0) ? (EGLint)ARGB8888_FOURCC : (EGLint)XRGB8888_FOURCC;
         if (orig == 0) {
-            /* choose fourcc based on alpha size if possible */
-            EGLint alpha = -1;
-            if (real_eglGetConfigAttrib(dpy, cfg, EGL_ALPHA_SIZE, &alpha) && alpha == 0)
-                *value = (EGLint)XRGB8888_FOURCC;
-            else
-                *value = (EGLint)ARGB8888_FOURCC;
-            plog("[NVIDFIX] eglGetConfigAttrib(dpy=%p cfg=%p NATIVE_VISUAL_ID) orig=0x0 alpha=%d -> patched=0x%x\n",
-                 (void*)dpy, (void*)cfg, (int)alpha, (unsigned)*value);
+            *value = patched;
+            if (nvid_log_count < 80) {
+                plog("[NVIDFIX] NATIVE_VISUAL_ID cfg=%p alpha=%d orig=0x0 -> 0x%x\n", (void*)cfg, (int)alpha, (unsigned)*value);
+                nvid_log_count++;
+            }
         } else {
-            plog("[NVIDFIX] eglGetConfigAttrib(dpy=%p cfg=%p NATIVE_VISUAL_ID) orig=0x%x (pass-through)\n",
-                 (void*)dpy, (void*)cfg, (unsigned)orig);
+            if (nvid_log_count < 80) {
+                plog("[NVIDFIX] NATIVE_VISUAL_ID cfg=%p alpha=%d orig=0x%x (pass-through)\n", (void*)cfg, (int)alpha, (unsigned)orig);
+                nvid_log_count++;
+            }
         }
     }
     return ret;
@@ -80,23 +98,24 @@ EGLBoolean eglChooseConfig(EGLDisplay dpy, const EGLint *attribs, EGLConfig *cfg
     plog("[NVIDFIX] eglChooseConfig(dpy=%p config_size=%d)\n", (void*)dpy, (int)config_size);
     if (attribs) {
         for (const EGLint *p = attribs; *p != EGL_NONE; p += 2) {
-            plog("[NVIDFIX]   attrib 0x%x (%d) = 0x%x (%d)\n", (unsigned)p[0], (int)p[0], (unsigned)p[1], (int)p[1]);
+            plog("[NVIDFIX]   attr 0x%x = 0x%x\n", (unsigned)p[0], (unsigned)p[1]);
             if (p > attribs + 64) { plog("[NVIDFIX]   (trunc)\n"); break; }
         }
     }
     EGLBoolean ret = real_eglChooseConfig(dpy, attribs, cfgs, config_size, num_config);
     plog("[NVIDFIX] eglChooseConfig -> %d ncfg=%d\n", (int)ret, num_config ? (int)*num_config : -1);
+    /* read via real function to show original nvid (and also to avoid our patch hiding it) */
     if (ret && cfgs && num_config && *num_config > 0 && real_eglGetConfigAttrib) {
         int show = *num_config < 4 ? *num_config : 4;
         for (int i = 0; i < show; i++) {
-            EGLint id=-1, nv=-1, a=-1, r=-1,g=-1,b=-1;
+            EGLint id=-1, nv=-1, alpha=-1, r=-1,g=-1,b=-1;
             real_eglGetConfigAttrib(dpy, cfgs[i], EGL_CONFIG_ID, &id);
             real_eglGetConfigAttrib(dpy, cfgs[i], EGL_NATIVE_VISUAL_ID, &nv);
-            real_eglGetConfigAttrib(dpy, cfgs[i], EGL_ALPHA_SIZE, &a);
+            real_eglGetConfigAttrib(dpy, cfgs[i], EGL_ALPHA_SIZE, &alpha);
             real_eglGetConfigAttrib(dpy, cfgs[i], EGL_RED_SIZE, &r);
             real_eglGetConfigAttrib(dpy, cfgs[i], EGL_GREEN_SIZE, &g);
             real_eglGetConfigAttrib(dpy, cfgs[i], EGL_BLUE_SIZE, &b);
-            plog("[NVIDFIX]   cfg[%d] id=%d nvid(orig)=0x%x RGBA=%d/%d/%d/%d\n", i, id, (unsigned)nv, r,g,b,a);
+            plog("[NVIDFIX]   cfg[%d] id=%d alpha=%d nvid_orig=0x%x RGBA=%d/%d/%d/%d\n", i, id, (int)alpha, (unsigned)nv, r,g,b,a);
         }
     }
     return ret;
@@ -108,4 +127,22 @@ EGLBoolean eglGetConfigs(EGLDisplay dpy, EGLConfig *cfgs, EGLint config_size, EG
     EGLBoolean ret = real_eglGetConfigs(dpy, cfgs, config_size, num_config);
     plog("[NVIDFIX] eglGetConfigs(config_size=%d) -> %d ncfg=%d\n", (int)config_size, (int)ret, num_config ? (int)*num_config : -1);
     return ret;
+}
+
+EGLSurface eglCreateWindowSurface(EGLDisplay dpy, EGLConfig cfg,
+                                  EGLNativeWindowType win, const EGLint *attribs) {
+    ensure_real();
+    if (!real_eglCreateWindowSurface) return (EGLSurface)0;
+    EGLint id = -1, nv = -1, alpha = -1;
+    if (cfg && real_eglGetConfigAttrib) {
+        real_eglGetConfigAttrib(dpy, cfg, EGL_CONFIG_ID, &id);
+        real_eglGetConfigAttrib(dpy, cfg, EGL_NATIVE_VISUAL_ID, &nv);
+        real_eglGetConfigAttrib(dpy, cfg, EGL_ALPHA_SIZE, &alpha);
+    } else {
+        plog("[NVIDFIX] eglCreateWindowSurface called with cfg=%p (NULL cfg)\n", (void*)cfg);
+    }
+    EGLSurface surf = real_eglCreateWindowSurface(dpy, cfg, win, attribs);
+    plog("[NVIDFIX] eglCreateWindowSurface(cfg=%p cfg_id=%d alpha=%d nvid_orig=0x%x) -> %p\n",
+         (void*)cfg, (int)id, (int)alpha, (unsigned)nv, (void*)surf);
+    return surf;
 }
