@@ -28,8 +28,8 @@ jobs:
               apt-get update
               apt-get install -y ca-certificates curl gnupg
               mkdir -p /etc/apt/keyrings
-              curl -fsSL https://repo.ubports.com/keyring.gpg -o /etc/apt/keyrings/ubports.gpg
-              echo "deb [signed-by=/etc/apt/keyrings/ubports.gpg] http://repo.ubports.com/ noble main" > /etc/apt/sources.list.d/ubports.list
+              curl -fsSL https://repo2.ubports.com/keyring.gpg -o /etc/apt/keyrings/ubports.gpg
+              echo "deb [signed-by=/etc/apt/keyrings/ubports.gpg] https://repo2.ubports.com/ 24.04-2.x main" > /etc/apt/sources.list.d/ubports.list
               apt-get update
               apt-get install -y build-essential pkg-config libmirclient-dev libegl1-mesa-dev libgles2-mesa-dev
               pkg-config --cflags --libs mirclient egl glesv2 || true
