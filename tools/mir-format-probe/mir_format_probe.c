@@ -27,17 +27,16 @@ static void plog(const char *fmt, ...) {
 }
 
 /* mir_connection_get_egl_pixel_format */
-/* Mir 1.8.3 signature uses MirEGLNativeDisplayType + EGLint/MirEGLConfigID-like int config id.
- * Use int for the config id to avoid typedef name differences across headers. */
-typedef MirPixelFormat (*fn_get_egl_pixel_format)(MirConnection*, MirEGLNativeDisplayType, int);
+/* Mir 1.8.3 actual signature (from header): (MirConnection*, void*, void*) */
+typedef MirPixelFormat (*fn_get_egl_pixel_format)(MirConnection*, void*, void*);
 static fn_get_egl_pixel_format real_get_egl_pixel_format;
-MirPixelFormat mir_connection_get_egl_pixel_format(MirConnection *conn, MirEGLNativeDisplayType disp, int cfg) {
+MirPixelFormat mir_connection_get_egl_pixel_format(MirConnection *conn, void *disp, void *cfg) {
     if (!real_get_egl_pixel_format) real_get_egl_pixel_format = (fn_get_egl_pixel_format)dlsym(RTLD_NEXT, "mir_connection_get_egl_pixel_format");
     MirPixelFormat ret = mir_pixel_format_invalid;
     if (real_get_egl_pixel_format) ret = real_get_egl_pixel_format(conn, disp, cfg);
     else plog("[HOOK] real mir_connection_get_egl_pixel_format not found\n");
-    plog("[HOOK] mir_connection_get_egl_pixel_format(conn=%p, disp=%p, cfg_id=%d) -> %d (0x%x)\n",
-         (void*)conn, (void*)disp, (int)cfg, (int)ret, (unsigned)ret);
+    plog("[HOOK] mir_connection_get_egl_pixel_format(conn=%p, disp=%p, cfg=%p) -> %d (0x%x)\n",
+         (void*)conn, disp, cfg, (int)ret, (unsigned)ret);
     return ret;
 }
 
