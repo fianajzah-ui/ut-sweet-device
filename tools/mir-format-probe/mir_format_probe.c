@@ -27,9 +27,11 @@ static void plog(const char *fmt, ...) {
 }
 
 /* mir_connection_get_egl_pixel_format */
-typedef MirPixelFormat (*fn_get_egl_pixel_format)(MirConnection*, MirEGLNativeDisplayType, MirEGLConfigID);
+/* Mir 1.8.3 signature uses MirEGLNativeDisplayType + EGLint/MirEGLConfigID-like int config id.
+ * Use int for the config id to avoid typedef name differences across headers. */
+typedef MirPixelFormat (*fn_get_egl_pixel_format)(MirConnection*, MirEGLNativeDisplayType, int);
 static fn_get_egl_pixel_format real_get_egl_pixel_format;
-MirPixelFormat mir_connection_get_egl_pixel_format(MirConnection *conn, MirEGLNativeDisplayType disp, MirEGLConfigID cfg) {
+MirPixelFormat mir_connection_get_egl_pixel_format(MirConnection *conn, MirEGLNativeDisplayType disp, int cfg) {
     if (!real_get_egl_pixel_format) real_get_egl_pixel_format = (fn_get_egl_pixel_format)dlsym(RTLD_NEXT, "mir_connection_get_egl_pixel_format");
     MirPixelFormat ret = mir_pixel_format_invalid;
     if (real_get_egl_pixel_format) ret = real_get_egl_pixel_format(conn, disp, cfg);
