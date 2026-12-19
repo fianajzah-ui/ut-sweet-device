@@ -54,15 +54,7 @@ jobs:
             "$([[ ! -e "$scratch" ]] && printf PASS || printf FAIL)"
 
           # Independent cleanup with injected sudo/rm failure for one directory.
-          cat > "$PROBE_ROOT/sudo-stub" <<'STUB'
-#!/bin/sh
-mode=${MAP37B_MODE:-none}
-case "$mode:$4" in
-  fail-keyring:*/ubports-keyring.*|fail-scratch:*/ut-rootfs-only.*) exit 99 ;;
-esac
-[ "$1" = rm ] && shift
-exec sudo -n "$REAL_RM" "$@"
-STUB
+          printf '%s\n' '#!/bin/sh' 'mode=${MAP37B_MODE:-none}' 'case "$mode:$4" in' '  fail-keyring:*/ubports-keyring.*|fail-scratch:*/ut-rootfs-only.*) exit 99 ;;' 'esac' '[ "$1" = rm ] && shift' 'exec sudo -n "$REAL_RM" "$@"' > "$PROBE_ROOT/sudo-stub"
           chmod 0755 "$PROBE_ROOT/sudo-stub"
 
           make_pair

@@ -47,6 +47,33 @@ OrangeFox `fox_sweet` + Linux `fastboot` + MIUI14 sweet fallback; backup
 checksummed; tidak flash tanpa izin baru. Lihat [`docs/RECOVERY.md`](docs/RECOVERY.md)
 + [`docs/BACKUP-STRATEGY.md`](docs/BACKUP-STRATEGY.md).
 
+## UTROOT homescreen touch — pencapaian & bug diketahui
+
+Device `sweet` pada `UTROOT` sudah sampai ke homescreen Lomiri; Wizard
+touchscreen bekerja sampai `finishedPage`. Touchscreen, kalibrasi, dan
+semua gate state QML (`available`, tutorial, greeter, InputMethod,
+`hasTouchscreen`) sudah terbukti sehat lewat logging state. Detail dan
+bukti per-run: [`docs/UTROOT-HOMESCREEN-TOUCH-PROGRESS.md`](docs/UTROOT-HOMESCREEN-TOUCH-PROGRESS.md).
+
+Bug/temuan terbuka (ditulis apa adanya — tanpa dilebihkan, tanpa dikurangi):
+
+- Gesture tepi-kiri homescreen belum pernah tercatat masuk ke `SwipeArea`
+  (`distance=0` di setiap boot yang valid), walaupun posisi pointer,
+  Wizard, dan semua gate di atasnya terbukti bekerja. Titik putus sudah
+  dipersempit ke lapisan di bawah gate QML (pengiriman gesture
+  Mir/TouchRegistry); probe pemisah delivery-vs-registrasi sudah dibuat
+  di repo test dan menunggu satu boot untuk dibaca.
+- Mouse nirkabel: klik kiri sendiri tidak terdaftar sebagai press; app
+  bisa launch saat klik kiri disertai tombol kanan, lalu sebagian app
+  (`lomiri-system-settings`, `morph-browser`) langsung berhenti/black.
+  Penyebab belum diketahui; belum ada perbaikan yang terverifikasi.
+- Kesehatan runtime keyboard/`maliit-server` belum terbukti.
+- Riwayat alat diagnosis: patch state-log v1 sempat membuat Lomiri gagal
+  load (handler QML duplikat di Wizard); sudah diperbaiki di v2 dan
+  terverifikasi di device. Paket test/diagnosis tidak di-commit di repo
+  utama ini — sumbernya ada di repo test
+  [`utroot-diagnostic-clean-test`](https://github.com/fianajzah-ui/utroot-diagnostic-clean-test).
+
 ## Dokumentasi
 
 - Laporan audit: [`docs/audit/`](docs/audit/) (`MAP-*.md`, `ESP-*.md`, +
@@ -57,5 +84,7 @@ checksummed; tidak flash tanpa izin baru. Lihat [`docs/RECOVERY.md`](docs/RECOVE
   [`docs/kernel/`](docs/kernel/), [`docs/migration/`](docs/migration/).
 - Native LP parser (C99, no Halium): [`native/lp-parser/`](native/lp-parser/).
 - Project: [`docs/PROJECT-OVERVIEW.md`](docs/PROJECT-OVERVIEW.md),
-  [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md), [`docs/04-BUILD-CI.md`](docs/04-BUILD-CI.md),
+  [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md),
+  [`docs/UTROOT-HOMESCREEN-TOUCH-PROGRESS.md`](docs/UTROOT-HOMESCREEN-TOUCH-PROGRESS.md),
+  [`docs/04-BUILD-CI.md`](docs/04-BUILD-CI.md),
   [`docs/DEVICE-STORAGE.md`](docs/DEVICE-STORAGE.md), [`docs/ROOTFS-UTROOT.md`](docs/ROOTFS-UTROOT.md).

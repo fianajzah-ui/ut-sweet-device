@@ -1,0 +1,41 @@
+name: Build pbufix3 shim (aarch64)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/pbufix3/**'
+      - '.github/workflows/build-pbufix3.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build in arm64 noble container
+        run: |
+          mkdir -p out
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD:/src" -w /src ubuntu:24.04 bash -lc '
+              set -e
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y build-essential pkg-config file libegl1-mesa-dev
+              gcc -shared -fPIC -O2 -Wall -Wextra -o /src/out/libpbufix3.so /src/tools/pbufix3/pbufix3.c $(pkg-config --cflags egl) -ldl
+              file /src/out/libpbufix3.so
+              nm -D /src/out/libpbufix3.so | grep -E "eglGetProcAddress|eglMakeCurrent|eglCreateContext|eglDestroyContext|eglCreatePbufferSurface|eglChooseConfig" || true
+              readelf -d /src/out/libpbufix3.so | grep NEEDED
+              sha256sum /src/out/libpbufix3.so | tee /src/out/libpbufix3.so.sha256
+            '
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pbufix3-aarch64
+          path: out/

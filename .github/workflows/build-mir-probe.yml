@@ -1,0 +1,59 @@
+name: Build Mir EGL probe (aarch64)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/mir-probe/**'
+      - '.github/workflows/build-mir-probe.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build in arm64 noble container
+        run: |
+          mkdir -p out
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD:/src" -w /src ubuntu:24.04 bash -lc '
+              set -e
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y ca-certificates curl gnupg
+              mkdir -p /etc/apt/keyrings
+              curl -fsSL https://repo2.ubports.com/keyring.gpg -o /etc/apt/keyrings/ubports.gpg
+              echo "deb [signed-by=/etc/apt/keyrings/ubports.gpg] https://repo2.ubports.com/ 24.04-2.x main" > /etc/apt/sources.list.d/ubports.list
+              apt-get update
+              apt-cache search "^libmir|^mir" | sort || true
+              apt-cache pkgnames | grep mir | sort || true
+              apt-get install -y build-essential pkg-config file libegl1-mesa-dev libgles2-mesa-dev \
+                $(apt-cache pkgnames | grep -E "^libmir(client|1client|common|cookie|core).*-dev$" | tr "\n" " ") || true
+              apt-get install -y libmirclient-dev 2>/dev/null || true
+              apt-get install -y libmir1client-dev 2>/dev/null || true
+              dpkg -l | grep mir || true
+              pkg-config --list-all | grep mir || true
+              find /usr/include -name "mir_client_library.h" 2>/dev/null || true
+              find /usr/lib -name "*mirclient*.so*" 2>/dev/null | head || true
+              MIR_CFLAGS=""; MIR_LIBS=""
+              if pkg-config --exists mirclient 2>/dev/null; then MIR_CFLAGS=$(pkg-config --cflags mirclient); MIR_LIBS=$(pkg-config --libs mirclient); fi
+              if pkg-config --exists mirclient1 2>/dev/null; then MIR_CFLAGS=$(pkg-config --cflags mirclient1); MIR_LIBS=$(pkg-config --libs mirclient1); fi
+              if pkg-config --exists mir1client 2>/dev/null; then MIR_CFLAGS=$(pkg-config --cflags mir1client); MIR_LIBS=$(pkg-config --libs mir1client); fi
+              echo "MIR_CFLAGS=$MIR_CFLAGS MIR_LIBS=$MIR_LIBS"
+              gcc -O2 -Wall -Wextra -o /src/out/mir_egl_probe /src/tools/mir-probe/mir_egl_probe.c $MIR_CFLAGS $(pkg-config --cflags --libs egl glesv2) $MIR_LIBS
+              file /src/out/mir_egl_probe
+              ldd /src/out/mir_egl_probe || true
+              sha256sum /src/out/mir_egl_probe | tee /src/out/mir_egl_probe.sha256
+            '
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mir-egl-probe-aarch64
+          path: out/

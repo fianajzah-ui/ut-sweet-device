@@ -2,6 +2,8 @@
 
 **Native Mainline NO HALIUM; not claiming runtime boot.** Klasifikasi.
 
+> Catatan eksplisit: proyek ini **bukan Halium**. Target UTROOT adalah Ubuntu Touch mainline (Lomiri) pada rootfs `ext4` berlabel `UTROOT`. Jangan pakai asumsi path Halium (`/data/ubuntu`, `halium-rootfs`, `android-rootfs.img`, LXC Android container) kecuali dibuktikan oleh log/device nyata.
+
 ## Kernel
 v7.2 `fd78d179…`,`c260b3af…`,LLVM18.1.3,`7.1.0-sm7150+`,`BOOT_*`,no change; **build artifact available `Image`/`vmlinuz`/`vmlinuz.efi`,`sm7150-xiaomi-sweet.dtb`,modules; runtime boot `UNPROVEN`.** not build kita.
 
@@ -15,7 +17,7 @@ Audits in `docs/audit/`. Summary:
 - regression MAP-09 160 + MAP-11 64 + MAP-12 39 + MAP-13 22 + MAP-14 58 + MAP-15 36 + MAP-16 29 + MAP-18 contract `PASS`. **not runtime.**
 
 ## Initramfs
-`scripts/initramfs/init`,`build-initramfs.sh`,`UTROOT`,`ext4`,`switch_root→/sbin/init`; **not built kita; `UTROOT` not stock; `pmOS_root` legacy; no runtime; no mount.** `native/*`. `ci-rd.cpio` Halium reference not final.
+`scripts/initramfs/init`,`build-initramfs.sh`,`UTROOT`,`ext4`,`switch_root→/sbin/init`; **not built kita; `UTROOT` not stock; `pmOS_root` legacy; no runtime; no mount.** `native/*`. `ci-rd.cpio` adalah referensi legacy (Halium-era), bukan bagian final/aktif dari build mainline UTROOT ini.
 
 ## Rootfs
 **MAP-19 `PARTIALLY READY`; actual `UTROOT` rootfs `NOT FOUND LOCALLY`; not built kita; `mke2fs` not run; `/sbin/init` actual not; no runtime.**
@@ -34,3 +36,6 @@ Stock `images/boot.img` `VERIFIED`; `vbmeta` `SHA256_RSA2048` `VERIFIED`; `vbmet
 
 ## First Boot (not performed)
 **not started; no `fastboot boot`,no `fastboot flash`,no reboot.** Experimental method still needs **image compatibility proof, recovery readiness, AVB evaluation, explicit user approval.** `boot-current` not baseline; stock `images/boot.img` reference; no AVB bypass; no `pmOS_root`.
+
+## UTROOT homescreen touch diagnosis (device-verified progress)
+See `docs/UTROOT-HOMESCREEN-TOUCH-PROGRESS.md`: homescreen reached, Wizard touch OK, touchscreen/cursor position path healthy, homescreen edge-gesture break localized below QML gates (Mir/TouchRegistry → `SwipeArea`), shell-state-log v1 bug + v2 repair, diagnostic v5/v6 capture lessons, touch probe v1 design + reading guide. Runtime app/keyboard health still `UNPROVEN`.

@@ -1,0 +1,50 @@
+name: Build Mir format probe hook (aarch64)
+# retrigger after unrelated workflow YAML fix
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/mir-format-probe/**'
+      - '.github/workflows/build-mir-format-probe.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build in arm64 noble container
+        run: |
+          mkdir -p out
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD:/src" -w /src ubuntu:24.04 bash -lc '
+              set -e
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y ca-certificates curl gnupg file build-essential pkg-config libegl1-mesa-dev libgles2-mesa-dev
+              mkdir -p /etc/apt/keyrings
+              curl -fsSL https://repo2.ubports.com/keyring.gpg -o /etc/apt/keyrings/ubports.gpg
+              echo "deb [signed-by=/etc/apt/keyrings/ubports.gpg] https://repo2.ubports.com/ 24.04-2.x main" > /etc/apt/sources.list.d/ubports.list
+              apt-get update
+              apt-get install -y libmir1client-dev || true
+              pkg-config --cflags --libs mir1client || true
+              find /usr/include -name "mir_client_library.h" 2>/dev/null || true
+              MIR_CFLAGS=""; MIR_LIBS=""
+              if pkg-config --exists mir1client 2>/dev/null; then MIR_CFLAGS=$(pkg-config --cflags mir1client); MIR_LIBS=$(pkg-config --libs mir1client); fi
+              echo "MIR_CFLAGS=$MIR_CFLAGS MIR_LIBS=$MIR_LIBS"
+              gcc -shared -fPIC -O2 -Wall -Wextra -o /src/out/libmir_format_probe.so /src/tools/mir-format-probe/mir_format_probe.c $MIR_CFLAGS $(pkg-config --cflags egl) -ldl
+              file /src/out/libmir_format_probe.so
+              sha256sum /src/out/libmir_format_probe.so | tee /src/out/libmir_format_probe.so.sha256
+            '
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mir-format-probe-aarch64
+          path: out/
