@@ -1,0 +1,73 @@
+name: Build qtmir instrumented (aarch64 noble)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build in arm64 noble container
+        run: |
+          mkdir -p out
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD:/src" -w /work ubuntu:24.04 bash -lc '
+              set -e
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y ca-certificates curl gnupg git dpkg-dev debhelper devscripts fakeroot build-essential
+              mkdir -p /etc/apt/keyrings
+              curl -fsSL https://repo2.ubports.com/keyring.gpg -o /etc/apt/keyrings/ubports.gpg
+              echo "deb [signed-by=/etc/apt/keyrings/ubports.gpg] https://repo2.ubports.com/ 24.04-2.x main" > /etc/apt/sources.list.d/ubports.list
+              apt-get update
+
+              # install build deps (from debian/control)
+              apt-get install -y \
+                cmake cmake-extras \
+                liblomiri-content-hub-dev libfontconfig1-dev libgles2-mesa-dev \
+                libglib2.0-dev libgsettings-qt-dev libgtest-dev liblttng-ust-dev \
+                libmir1al-dev libmir1common-dev libmir1server-dev libmir1wayland-dev \
+                libwayland-dev libmtdev-dev libprocess-cpp-dev libqt5sensors5-dev \
+                libqtdbusmock1-dev libqtdbustest1-dev liblomiri-app-launch-dev \
+                libudev-dev liblomiri-api-dev liblomiri-shell-api-dev \
+                liblomiri-url-dispatcher-dev libxkbcommon-dev libxrender-dev \
+                mir1-renderer-gl-dev pkg-config python3 \
+                qtbase5-dev qtbase5-private-dev qtdeclarative5-dev qtdeclarative5-private-dev \
+                quilt uuid-dev libboost-filesystem-dev libboost-system-dev || true
+
+              # some deps may have slightly different names; try common alternatives
+              apt-get install -y googletest || true
+
+              git clone --branch ubports/24.04-2.x https://gitlab.com/ubports/development/core/qtmir.git qtmir-src
+              cd qtmir-src
+              git checkout 59ab057e32c38f697467f14eb9bfa70eab885787
+              git apply /src/patches/qtmir-instrument/0001-instrument-texture-readback.patch
+              echo "=== patch applied ==="
+              git --no-pager diff --stat
+
+              # mark version
+              export DEBFULLNAME="UT Debug"
+              export DEBEMAIL="utdebug@local"
+              dch --local +instr1 "Instrument MirGlBuffer bind readback (debug)" || true
+
+              dpkg-buildpackage -us -uc -b -j2
+
+              cd /work
+              ls -la *.deb *.ddeb 2>/dev/null || true
+              cp -v *.deb /src/out/ 2>/dev/null || true
+              cp -v *.ddeb /src/out/ 2>/dev/null || true
+              sha256sum /src/out/* > /src/out/SHA256SUMS || true
+            '
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: qtmir-instrument-aarch64
+          path: out/
