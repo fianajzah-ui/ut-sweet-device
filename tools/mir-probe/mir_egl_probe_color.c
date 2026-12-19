@@ -2,6 +2,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <mir_toolkit/mir_client_library.h>
@@ -90,17 +91,37 @@ int main(int argc, char **argv) {
     if (!eglMakeCurrent(dpy, esurf, esurf, ctx)) { perr("eglMakeCurrent"); return 1; }
     fprintf(stderr, "[PROBE] context current\n"); fflush(stderr);
 
-    float cr=1.0f,cg=0.0f,cb=0.0f,ca=1.0f;
-    if (argc>1) cr=atof(argv[1]);
-    if (argc>2) cg=atof(argv[2]);
-    if (argc>3) cb=atof(argv[3]);
-    if (argc>4) ca=atof(argv[4]);
+    float cr=0.0f,cg=0.0f,cb=1.0f,ca=1.0f; /* default BLUE */
+    if (argc>1) cr=(float)atof(argv[1]);
+    if (argc>2) cg=(float)atof(argv[2]);
+    if (argc>3) cb=(float)atof(argv[3]);
+    if (argc>4) ca=(float)atof(argv[4]);
     int frames = 300;
     if (argc>5) frames=atoi(argv[5]);
-    fprintf(stderr, "[PROBE] color=(%.2f,%.2f,%.2f,%.2f) frames=%d\n", cr,cg,cb,ca,frames); fflush(stderr);
+    fprintf(stderr, "[PROBE] color=(%.3f,%.3f,%.3f,%.3f) frames=%d\n", cr,cg,cb,ca,frames); fflush(stderr);
+    /* log chosen EGL config details */
+    { EGLint rid=0,r=0,g=0,b=0,a=0,nvid=0,stype=0; 
+      eglGetConfigAttrib(dpy,cfg,EGL_CONFIG_ID,&rid);
+      eglGetConfigAttrib(dpy,cfg,EGL_RED_SIZE,&r);
+      eglGetConfigAttrib(dpy,cfg,EGL_GREEN_SIZE,&g);
+      eglGetConfigAttrib(dpy,cfg,EGL_BLUE_SIZE,&b);
+      eglGetConfigAttrib(dpy,cfg,EGL_ALPHA_SIZE,&a);
+      eglGetConfigAttrib(dpy,cfg,EGL_NATIVE_VISUAL_ID,&nvid);
+      eglGetConfigAttrib(dpy,cfg,EGL_SURFACE_TYPE,&stype);
+      fprintf(stderr,"[PROBE] chosen EGLConfig id=%d rgba=%d/%d/%d/%d nvid=0x%x stype=0x%x\n", rid,r,g,b,a,(unsigned)nvid,(unsigned)stype); fflush(stderr);
+    }
     for (int i = 0; i < frames; i++) {
         glClearColor(cr,cg,cb,ca);
         glClear(GL_COLOR_BUFFER_BIT);
+        /* readback before first swap */
+        if (i == 0) {
+            unsigned char px[4] = {0,0,0,0};
+            GLint vp[4] = {0,0,0,0};
+            glGetIntegerv(GL_VIEWPORT, vp);
+            glReadPixels(vp[2]/2, vp[3]/2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+            fprintf(stderr, "[PROBE] readback_center rgba=%u,%u,%u,%u viewport=%d,%d,%d,%d\n", px[0],px[1],px[2],px[3], vp[0],vp[1],vp[2],vp[3]);
+            fflush(stderr);
+        }
         eglSwapBuffers(dpy, esurf);
         if (i == 0) { fprintf(stderr, "[PROBE] first swap done\n"); fflush(stderr); }
         usleep(16000);

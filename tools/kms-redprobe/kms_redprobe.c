@@ -3,6 +3,8 @@
 #include <fcntl.h>
 #include <stdarg.h>
 #include <gbm.h>
+#include <drm/drm_fourcc.h>
+#include <string.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -135,16 +137,38 @@ int main(int argc, char **argv) {
     if (!gbm) { logmsg("gbm_create_device failed\n"); return 6; }
     logmsg("gbm_device=%p backend=%s\n", (void*)gbm, gbm_device_get_backend_name(gbm));
 
+    int use_linear = 0;
+    if (argc > 7 && strcmp(argv[7], "linear") == 0) use_linear = 1;
+    logmsg("use_linear=%d\n", use_linear);
+
     uint32_t gbm_fmt = GBM_FORMAT_XRGB8888;
     logmsg("gbm_format=XRGB8888 (0x%x %s)\n", gbm_fmt, fmt_name(gbm_fmt));
-    struct gbm_surface *gs = gbm_surface_create(gbm, mode.hdisplay, mode.vdisplay, gbm_fmt,
-        GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
+    struct gbm_surface *gs = NULL;
+    if (use_linear) {
+        const uint64_t mods[] = { DRM_FORMAT_MOD_LINEAR };
+        gs = gbm_surface_create_with_modifiers(gbm, mode.hdisplay, mode.vdisplay, gbm_fmt, mods, 1);
+        logmsg("gbm_surface_create_with_modifiers(LINEAR) -> %p\n", (void*)gs);
+        if (!gs) {
+            /* fallback: try GBM_BO_USE_LINEAR */
+            gs = gbm_surface_create(gbm, mode.hdisplay, mode.vdisplay, gbm_fmt,
+                GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING | GBM_BO_USE_LINEAR);
+            logmsg("fallback gbm_surface_create(GBM_BO_USE_LINEAR) -> %p\n", (void*)gs);
+        }
+    } else {
+        gs = gbm_surface_create(gbm, mode.hdisplay, mode.vdisplay, gbm_fmt,
+            GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
+    }
     if (!gs) {
         logmsg("gbm_surface_create XRGB8888 failed, trying ARGB8888\n");
         gbm_fmt = GBM_FORMAT_ARGB8888;
         logmsg("gbm_format=ARGB8888 (0x%x %s)\n", gbm_fmt, fmt_name(gbm_fmt));
-        gs = gbm_surface_create(gbm, mode.hdisplay, mode.vdisplay, gbm_fmt,
-            GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
+        if (use_linear) {
+            const uint64_t mods[] = { DRM_FORMAT_MOD_LINEAR };
+            gs = gbm_surface_create_with_modifiers(gbm, mode.hdisplay, mode.vdisplay, gbm_fmt, mods, 1);
+        } else {
+            gs = gbm_surface_create(gbm, mode.hdisplay, mode.vdisplay, gbm_fmt,
+                GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
+        }
     }
     if (!gs) { logmsg("gbm_surface_create failed\n"); return 7; }
     logmsg("gbm_surface=%p\n", (void*)gs);
@@ -159,21 +183,51 @@ int main(int argc, char **argv) {
     logmsg("EGL_CLIENT_APIS=%s\n", eglQueryString(dpy, EGL_CLIENT_APIS));
 
     eglBindAPI(EGL_OPENGL_ES_API);
-    EGLint cfg_attribs[] = {
-        EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
-        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
-        EGL_RED_SIZE, 8,
-        EGL_GREEN_SIZE, 8,
-        EGL_BLUE_SIZE, 8,
-        EGL_ALPHA_SIZE, 0,
-        EGL_NONE
-    };
+    /* enumerate ALL configs and log them, then pick one matching gbm format */
+    EGLint total = 0;
+    eglGetConfigs(dpy, NULL, 0, &total);
+    logmsg("EGL total configs=%d\n", total);
+    EGLConfig *all = (EGLConfig*)calloc(total > 0 ? total : 1, sizeof(EGLConfig));
+    EGLint got = 0;
+    eglGetConfigs(dpy, all, total, &got);
+    logmsg("EGL configs listed=%d (looking for gbm_fmt=0x%x)\n", got, gbm_fmt);
     EGLConfig cfg = NULL; EGLint ncfg = 0;
-    if (!eglChooseConfig(dpy, cfg_attribs, &cfg, 1, &ncfg) || ncfg < 1) {
-        logmsg("eglChooseConfig failed err=0x%x ncfg=%d\n", eglGetError(), ncfg);
+    for (int i = 0; i < got; i++) {
+        EGLint r=0,g=0,b=0,a=0,id=0,nvid=0,stype=0,rt=0;
+        eglGetConfigAttrib(dpy,all[i],EGL_RED_SIZE,&r);
+        eglGetConfigAttrib(dpy,all[i],EGL_GREEN_SIZE,&g);
+        eglGetConfigAttrib(dpy,all[i],EGL_BLUE_SIZE,&b);
+        eglGetConfigAttrib(dpy,all[i],EGL_ALPHA_SIZE,&a);
+        eglGetConfigAttrib(dpy,all[i],EGL_CONFIG_ID,&id);
+        eglGetConfigAttrib(dpy,all[i],EGL_NATIVE_VISUAL_ID,&nvid);
+        eglGetConfigAttrib(dpy,all[i],EGL_SURFACE_TYPE,&stype);
+        eglGetConfigAttrib(dpy,all[i],EGL_RENDERABLE_TYPE,&rt);
+        int is_window = (stype & EGL_WINDOW_BIT) != 0;
+        int is_gles2 = (rt & EGL_OPENGL_ES2_BIT) != 0;
+        int match_fmt = ((uint32_t)nvid == gbm_fmt);
+        logmsg("  cfg[%d] id=%d rgba=%d/%d/%d/%d nvid=0x%x(%c%c%c%c) stype=0x%x win=%d gles2=%d match_fmt=%d\n",
+               i,id,r,g,b,a,(unsigned)nvid,
+               (char)(nvid&0xff),(char)((nvid>>8)&0xff),(char)((nvid>>16)&0xff),(char)((nvid>>24)&0xff),
+               (unsigned)stype,is_window,is_gles2,match_fmt);
+        if (!cfg && is_window && is_gles2 && match_fmt) {
+            cfg = all[i];
+            logmsg("  -> SELECTED cfg id=%d (matches gbm_fmt)\n", id);
+        }
+    }
+    if (!cfg) {
+        logmsg("NO window+gles2 config matching gbm_fmt=0x%x; trying any window+gles2 config\n", gbm_fmt);
+        for (int i = 0; i < got; i++) {
+            EGLint stype=0,rt=0; eglGetConfigAttrib(dpy,all[i],EGL_SURFACE_TYPE,&stype); eglGetConfigAttrib(dpy,all[i],EGL_RENDERABLE_TYPE,&rt);
+            if ((stype & EGL_WINDOW_BIT) && (rt & EGL_OPENGL_ES2_BIT)) { cfg = all[i]; logmsg("  -> FALLBACK cfg (no format match)\n"); break; }
+        }
+    }
+    free(all);
+    ncfg = cfg ? 1 : 0;
+    if (ncfg < 1) {
+        logmsg("no usable EGL config found\n");
         return 10;
     }
-    logmsg("eglChooseConfig ncfg=%d\n", ncfg);
+    logmsg("eglChooseConfig(final) ncfg=%d\n", ncfg);
     egl_log_config(dpy, cfg);
 
     EGLSurface surf = eglCreateWindowSurface(dpy, cfg, (EGLNativeWindowType)gs, NULL);

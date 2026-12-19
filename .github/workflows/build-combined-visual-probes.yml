@@ -54,8 +54,11 @@ jobs:
               gcc -O2 -Wall -Wextra -o /src/out/mir_egl_probe_color /src/tools/mir-probe/mir_egl_probe_color.c \
                 $MIR_CFLAGS $(pkg-config --cflags --libs egl glesv2) $MIR_LIBS
 
-              file /src/out/kms_dumb_red /src/out/kms_gbm_green /src/out/mir_egl_probe_color
-              sha256sum /src/out/kms_dumb_red /src/out/kms_gbm_green /src/out/mir_egl_probe_color | tee /src/out/SHA256SUMS
+              echo "=== build pbufix4 ==="
+              gcc -shared -fPIC -O2 -Wall -Wextra -o /src/out/pbufix4.so /src/tools/pbufix4/pbufix4.c -ldl
+
+              file /src/out/kms_dumb_red /src/out/kms_gbm_green /src/out/mir_egl_probe_color /src/out/pbufix4.so
+              sha256sum /src/out/kms_dumb_red /src/out/kms_gbm_green /src/out/mir_egl_probe_color /src/out/pbufix4.so | tee /src/out/SHA256SUMS
             '
 
       - name: Upload artifact
