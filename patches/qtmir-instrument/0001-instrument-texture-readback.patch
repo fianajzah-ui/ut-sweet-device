@@ -1,0 +1,103 @@
+diff --git a/src/modules/QtMir/Application/mirbuffersgtexture.cpp b/src/modules/QtMir/Application/mirbuffersgtexture.cpp
+index 8010c52..bd4f4c6 100644
+--- a/src/modules/QtMir/Application/mirbuffersgtexture.cpp
++++ b/src/modules/QtMir/Application/mirbuffersgtexture.cpp
+@@ -23,10 +23,90 @@
+ // Qt
+ #include <QDebug>
+ #include <QtGui/QOpenGLFunctions>
++#include <QtGui/QOpenGLContext>
+ #include <QMutexLocker>
++#include <QDateTime>
++
++#include <GLES2/gl2.h>
++
++#include <atomic>
++#include <cstdio>
+ 
+ namespace mg = mir::geometry;
+ 
++static std::atomic<int> g_bindCount{0};
++
++static void qtmir_probe_log(const char *stage, GLuint texId, int w, int h, int hasAlpha, int typeTag)
++{
++    const int n = ++g_bindCount;
++    // log first 30 binds, then every 60th
++    if (n > 30 && (n % 60) != 0) return;
++
++    auto cc = QOpenGLContext::currentContext();
++    if (!cc) {
++        qWarning() << "[QTMIR-PROBE]" << stage << "n=" << n << "NO_CONTEXT tex=" << (unsigned)texId << w << h << "alpha=" << hasAlpha << "type=" << typeTag;
++        return;
++    }
++    auto f = cc->functions();
++    GLenum errBefore = f->glGetError();
++    GLint prevFbo = 0;
++    GLint prevTex2D = 0;
++    GLint activeTex = 0;
++    GLint viewport[4] = {0,0,0,0};
++    f->glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
++    f->glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTex2D);
++    f->glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTex);
++    f->glGetIntegerv(GL_VIEWPORT, viewport);
++
++    // bind texture and ensure it is the one we expect
++    f->glActiveTexture(GL_TEXTURE0);
++    f->glBindTexture(GL_TEXTURE_2D, texId);
++    GLenum errAfterBind = f->glGetError();
++
++    GLuint fbo = 0;
++    f->glGenFramebuffers(1, &fbo);
++    f->glBindFramebuffer(GL_FRAMEBUFFER, fbo);
++    f->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texId, 0);
++    GLenum fbStatus = f->glCheckFramebufferStatus(GL_FRAMEBUFFER);
++    unsigned char px[4] = {0,0,0,0};
++    unsigned char px0[4] = {0,0,0,0};
++    unsigned char px1[4] = {0,0,0,0};
++    bool readOk = false;
++    if (fbStatus == GL_FRAMEBUFFER_COMPLETE) {
++        int cx = w > 0 ? w/2 : 0;
++        int cy = h > 0 ? h/2 : 0;
++        f->glReadPixels(cx, cy, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
++        f->glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px0);
++        f->glReadPixels(w > 1 ? w-1 : 0, h > 1 ? h-1 : 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px1);
++        readOk = true;
++    }
++    GLenum errAfterRead = f->glGetError();
++
++    // restore
++    f->glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
++    f->glBindTexture(GL_TEXTURE_2D, (GLuint)prevTex2D);
++    f->glActiveTexture((GLenum)activeTex);
++    f->glDeleteFramebuffers(1, &fbo);
++
++    qWarning() << "[QTMIR-PROBE]" << stage
++               << "n=" << n
++               << "type=" << typeTag
++               << "tex=" << (unsigned)texId
++               << "size=" << w << "x" << h
++               << "alpha=" << hasAlpha
++               << "errBefore=" << (unsigned)errBefore
++               << "errAfterBind=" << (unsigned)errAfterBind
++               << "fbStatus=" << (unsigned)fbStatus
++               << "readOk=" << (int)readOk
++               << "center=" << (int)px[0] << (int)px[1] << (int)px[2] << (int)px[3]
++               << "bl=" << (int)px0[0] << (int)px0[1] << (int)px0[2] << (int)px0[3]
++               << "tr=" << (int)px1[0] << (int)px1[1] << (int)px1[2] << (int)px1[3]
++               << "errAfterRead=" << (unsigned)errAfterRead
++               << "prevTex2D=" << (unsigned)prevTex2D
++               << "activeTex=" << (unsigned)activeTex
++               << "viewport=" << viewport[0] << viewport[1] << viewport[2] << viewport[3];
++}
++
+ class MirGlBuffer
+ {
+ public:
+@@ -233,6 +313,7 @@ void MirGlBuffer::bind() {
+     Q_ASSERT(hasBuffer());
+ 
+     bindTexture();
++    qtmir_probe_log("bind", m_textureId, m_width, m_height, m_mirBuffer ? (int)m_mirBuffer->has_alpha_channel() : -1, 0);
+ }
+ 
+ MirBufferSGTexture::MirBufferSGTexture()
