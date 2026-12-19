@@ -39,7 +39,6 @@ jobs:
           # No kernel work, initramfs/boot rebuild, flashing, mounts, device nodes, or block-device writes in this workflow.
           ! grep -nE '(^|[[:space:]])(make|modules_install|mknod|fastboot|edl|lpd)([[:space:]]|$)' <(grep -vE '^[[:space:]]*#' scripts/rootfs-only/build-rootfs-26.sh)
           ! grep -nE 'mke2fs[[:space:]][^#]*(/dev/|/dev$)|mkfs|of=/dev/' <(grep -vE '^[[:space:]]*#' scripts/rootfs-only/build-rootfs-26.sh)
-
       - name: Install host-only AMD64 tools
         shell: bash
         run: |
@@ -59,7 +58,6 @@ jobs:
             sudo ln -s gutsy /usr/share/debootstrap/scripts/resolute
           fi
           ls -la /usr/share/debootstrap/scripts/resolute
-
       - name: Download existing immutable KernelArtifactBundle (no rebuild)
         uses: actions/download-artifact@v4
         with:
@@ -68,7 +66,6 @@ jobs:
           name: ${{ env.KERNEL_ARTIFACT_NAME }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: ${{ runner.temp }}/kernel-artifact
-
       - name: Build isolated rootfs and scratch ext4 UTROOT image (UT 26.04)
         shell: bash
         env:
@@ -78,7 +75,6 @@ jobs:
           set -euo pipefail
           chmod +x scripts/rootfs-only/build-rootfs-26.sh scripts/fetch-firmware.sh
           scripts/rootfs-only/build-rootfs-26.sh
-
       - name: Upload rootfs-only artifact
         uses: actions/upload-artifact@v4
         with:
@@ -86,7 +82,6 @@ jobs:
           path: rootfs-output
           if-no-files-found: error
           retention-days: 30
-
       - name: Upload e2fsck diagnostic
         if: always()
         uses: actions/upload-artifact@v4
