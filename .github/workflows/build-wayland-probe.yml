@@ -1,0 +1,46 @@
+name: Build Wayland EGL probe (aarch64)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/wayland-probe/**'
+      - '.github/workflows/build-wayland-probe.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build in arm64 noble container
+        run: |
+          mkdir -p out
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD:/src" -w /src ubuntu:24.04 bash -lc '
+              set -e
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y build-essential pkg-config file wayland-protocols libwayland-dev libwayland-egl1 libegl1-mesa-dev libgles2-mesa-dev
+              WAYLAND_SCANNER=$(which wayland-scanner)
+              XDG_XML=/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml
+              $WAYLAND_SCANNER client-header $XDG_XML /tmp/xdg-shell-client-protocol.h
+              $WAYLAND_SCANNER private-code  $XDG_XML /tmp/xdg-shell-protocol.c
+              gcc -O2 -Wall -Wextra -I/tmp -o /src/out/wayland_egl_probe \
+                /src/tools/wayland-probe/wayland_egl_probe.c /tmp/xdg-shell-protocol.c \
+                $(pkg-config --cflags --libs wayland-client wayland-egl egl glesv2)
+              file /src/out/wayland_egl_probe
+              ldd /src/out/wayland_egl_probe || true
+              sha256sum /src/out/wayland_egl_probe | tee /src/out/wayland_egl_probe.sha256
+            '
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wayland-egl-probe-aarch64
+          path: out/
