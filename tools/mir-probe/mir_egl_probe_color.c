@@ -12,11 +12,39 @@ static void perr(const char *stage) {
     fflush(stderr);
 }
 
+static const char *pf_name(int f) {
+    switch(f){
+        case mir_pixel_format_invalid: return "invalid";
+        case mir_pixel_format_abgr_8888: return "abgr_8888";
+        case mir_pixel_format_xbgr_8888: return "xbgr_8888";
+        case mir_pixel_format_argb_8888: return "argb_8888";
+        case mir_pixel_format_xrgb_8888: return "xrgb_8888";
+        case mir_pixel_format_bgr_888: return "bgr_888";
+        case mir_pixel_format_rgb_888: return "rgb_888";
+        case mir_pixel_format_rgb_565: return "rgb_565";
+        case mir_pixel_format_rgba_5551: return "rgba_5551";
+        case mir_pixel_format_rgba_4444: return "rgba_4444";
+        default: return "unknown";
+    }
+}
+
 int main(int argc, char **argv) {
     const char *name = (argc > 1) ? argv[1] : "egl-probe";
     fprintf(stderr, "[PROBE] start name=%s\n", name); fflush(stderr);
 
-    MirConnection *conn = mir_connect_sync(NULL, name);
+    float cr=0.0f,cg=0.0f,cb=1.0f,ca=1.0f; /* default BLUE */
+    if (argc>1) cr=(float)atof(argv[1]);
+    if (argc>2) cg=(float)atof(argv[2]);
+    if (argc>3) cb=(float)atof(argv[3]);
+    if (argc>4) ca=(float)atof(argv[4]);
+    int frames = 300;
+    if (argc>5) frames=atoi(argv[5]);
+    int sw = 400, sh = 400;
+    if (argc>6) sw=atoi(argv[6]);
+    if (argc>7) sh=atoi(argv[7]);
+    const char *want_fmt = (argc>8) ? argv[8] : "auto";
+
+    MirConnection *conn = mir_connect_sync(NULL, "mir-probe");
     if (!conn || !mir_connection_is_valid(conn)) {
         fprintf(stderr, "[PROBE] mir_connect_sync failed: %s\n",
                 conn ? mir_connection_get_error_message(conn) : "(null)");
@@ -30,20 +58,34 @@ int main(int argc, char **argv) {
     mir_connection_get_available_surface_formats(conn, formats, 32, &nformats);
     fprintf(stderr, "[PROBE] available surface formats: %u\n", nformats);
     for (unsigned int i = 0; i < nformats && i < 32; i++)
-        fprintf(stderr, "[PROBE]   format[%u]=%d (0x%x)\n", i, (int)formats[i], (unsigned)formats[i]);
+        fprintf(stderr, "[PROBE]   format[%u]=%d (0x%x) %s\n", i, (int)formats[i], (unsigned)formats[i], pf_name((int)formats[i]));
     fflush(stderr);
 
     MirPixelFormat chosen = mir_pixel_format_invalid;
-    /* prefer xrgb_8888 then argb_8888 then first */
-    for (unsigned int i = 0; i < nformats; i++) if (formats[i] == mir_pixel_format_xrgb_8888) { chosen = formats[i]; break; }
-    if (chosen == mir_pixel_format_invalid)
-        for (unsigned int i = 0; i < nformats; i++) if (formats[i] == mir_pixel_format_argb_8888) { chosen = formats[i]; break; }
-    if (chosen == mir_pixel_format_invalid && nformats > 0) chosen = formats[0];
-    fprintf(stderr, "[PROBE] chosen format=%d (0x%x)\n", (int)chosen, (unsigned)chosen); fflush(stderr);
+    /* explicit format request by name */
+    if (strcmp(want_fmt, "auto") != 0) {
+        for (unsigned int i = 0; i < nformats; i++) {
+            if (strcmp(want_fmt, pf_name((int)formats[i])) == 0) { chosen = formats[i]; break; }
+        }
+        fprintf(stderr, "[PROBE] requested format=%s -> %d (%s)\n", want_fmt, (int)chosen, pf_name((int)chosen));
+        if (chosen == mir_pixel_format_invalid) {
+            fprintf(stderr, "[PROBE] requested format not available, exiting\n");
+            mir_connection_release(conn);
+            return 2;
+        }
+    } else {
+        /* prefer xrgb_8888 then argb_8888 then first */
+        for (unsigned int i = 0; i < nformats; i++) if (formats[i] == mir_pixel_format_xrgb_8888) { chosen = formats[i]; break; }
+        if (chosen == mir_pixel_format_invalid)
+            for (unsigned int i = 0; i < nformats; i++) if (formats[i] == mir_pixel_format_argb_8888) { chosen = formats[i]; break; }
+        if (chosen == mir_pixel_format_invalid && nformats > 0) chosen = formats[0];
+    }
+    fprintf(stderr, "[PROBE] chosen format=%d (0x%x) %s\n", (int)chosen, (unsigned)chosen, pf_name((int)chosen)); fflush(stderr);
+    fprintf(stderr, "[PROBE] requested color=(%.3f,%.3f,%.3f,%.3f) frames=%d size=%dx%d\n", cr,cg,cb,ca,frames,sw,sh); fflush(stderr);
 
-    MirSurfaceSpec *spec = mir_connection_create_spec_for_normal_surface(conn, 400, 400, chosen);
+    MirSurfaceSpec *spec = mir_connection_create_spec_for_normal_surface(conn, sw, sh, chosen);
     if (!spec) { fprintf(stderr, "[PROBE] create_spec failed\n"); return 1; }
-    mir_surface_spec_set_name(spec, name);
+    mir_surface_spec_set_name(spec, "mir-probe");
     MirSurface *surface = mir_surface_create_sync(spec);
     mir_surface_spec_release(spec);
     if (!surface || !mir_surface_is_valid(surface)) {
