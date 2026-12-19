@@ -133,14 +133,6 @@ int main(int argc, char **argv) {
     if (!eglMakeCurrent(dpy, esurf, esurf, ctx)) { perr("eglMakeCurrent"); return 1; }
     fprintf(stderr, "[PROBE] context current\n"); fflush(stderr);
 
-    float cr=0.0f,cg=0.0f,cb=1.0f,ca=1.0f; /* default BLUE */
-    if (argc>1) cr=(float)atof(argv[1]);
-    if (argc>2) cg=(float)atof(argv[2]);
-    if (argc>3) cb=(float)atof(argv[3]);
-    if (argc>4) ca=(float)atof(argv[4]);
-    int frames = 300;
-    if (argc>5) frames=atoi(argv[5]);
-    fprintf(stderr, "[PROBE] color=(%.3f,%.3f,%.3f,%.3f) frames=%d\n", cr,cg,cb,ca,frames); fflush(stderr);
     /* log chosen EGL config details */
     { EGLint rid=0,r=0,g=0,b=0,a=0,nvid=0,stype=0; 
       eglGetConfigAttrib(dpy,cfg,EGL_CONFIG_ID,&rid);
