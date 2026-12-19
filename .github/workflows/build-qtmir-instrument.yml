@@ -47,7 +47,7 @@ jobs:
 
               git clone --branch ubports/24.04-2.x https://gitlab.com/ubports/development/core/qtmir.git qtmir-src
               cd qtmir-src
-              git checkout 59ab057e32c38f697467f14eb9bfa70eab885787
+              git checkout 59ab05730c8ff2e0fa253fcace67e9d9f7633a41
               git apply /src/patches/qtmir-instrument/0001-instrument-texture-readback.patch
               echo "=== patch applied ==="
               git --no-pager diff --stat
