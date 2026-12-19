@@ -185,7 +185,7 @@ PACKAGES=(
     ubuntu-touch-mainline ubuntu-touch-core-mainline ubuntu-minimal
     libqt5gui5-gles libqt5quick5-gles lomiri-system-settings hfd-service libqt5feedback5-hfd libtls-padding0
     gpsd nfcd sensorfw-qt5 deviceinfo-extras mesa-utils libgl1-mesa-dri busybox-static e2fsprogs
-    linux-firmware alsa-ucm-conf upower wireless-tools wpasupplicant systemd udev
+    linux-firmware alsa-ucm-conf upower iw wpasupplicant systemd udev
 )
 
 mkdir -p "$ROOTFS"
