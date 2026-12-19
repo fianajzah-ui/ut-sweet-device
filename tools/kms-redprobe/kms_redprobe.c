@@ -97,10 +97,17 @@ static void egl_log_config(EGLDisplay dpy, EGLConfig cfg) {
 
 int main(int argc, char **argv) {
     int hold_seconds = 15;
+    float cr=0.0f,cg=1.0f,cb=0.0f,ca=1.0f; /* default GREEN for GBM/EGL phase */
+    const char *label="GREEN";
     if (argc > 1) hold_seconds = atoi(argv[1]);
+    if (argc > 2) cr = atof(argv[2]);
+    if (argc > 3) cg = atof(argv[3]);
+    if (argc > 4) cb = atof(argv[4]);
+    if (argc > 5) ca = atof(argv[5]);
+    if (argc > 6) label = argv[6];
     const char *card = "/dev/dri/card0";
-    logmsg("=== kms_redprobe ===\n");
-    logmsg("card=%s hold_seconds=%d\n", card, hold_seconds);
+    logmsg("=== kms_gbm_probe (%s) ===\n", label);
+    logmsg("card=%s hold_seconds=%d color=(%.2f,%.2f,%.2f,%.2f) label=%s\n", card, hold_seconds, cr,cg,cb,ca,label);
 
     int drm_fd = open(card, O_RDWR | O_CLOEXEC);
     if (drm_fd < 0) { logmsg("open(%s) failed: %s\n", card, strerror(errno)); return 2; }
@@ -183,10 +190,10 @@ int main(int argc, char **argv) {
     logmsg("GL_VERSION=%s\n", (const char*)glGetString(GL_VERSION));
 
     glViewport(0, 0, mode.hdisplay, mode.vdisplay);
-    glClearColor(1.0f, 0.0f, 0.0f, 1.0f);
+    glClearColor(cr,cg,cb,ca);
     glClear(GL_COLOR_BUFFER_BIT);
     glFinish();
-    logmsg("glClear(red) + glFinish done\n");
+    logmsg("glClear(%s %.2f,%.2f,%.2f,%.2f) + glFinish done\n", label,cr,cg,cb,ca);
 
     if (!eglSwapBuffers(dpy, surf)) { logmsg("eglSwapBuffers failed err=0x%x\n", eglGetError()); return 14; }
     logmsg("eglSwapBuffers ok\n");
@@ -213,15 +220,32 @@ int main(int argc, char **argv) {
     logmsg("fb_id=%u added\n", fb_id);
 
     ret = drmModeSetCrtc(drm_fd, crtc_id, fb_id, 0, 0, &conn->connector_id, 1, &mode);
-    if (ret) { logmsg("drmModeSetCrtc failed: %s (%d)\n", strerror(errno), errno); return 17; }
-    logmsg("drmModeSetCrtc OK (RED should be visible now)\n");
-    logmsg("HOLD_START epoch=%ld\n", (long)time(NULL));
+    if (ret) { logmsg("drmModeSetCrtc failed: %s (%d)\n", strerror(-ret), -ret); return 17; }
+    logmsg("drmModeSetCrtc OK ret=%d (%s should be visible now)\n", ret, label);
+    /* read back CRTC state */
+    drmModeCrtc *cur = drmModeGetCrtc(drm_fd, crtc_id);
+    if (cur) {
+        logmsg("CRTC_READBACK id=%u fb_id=%u x=%u y=%u width=%u height=%u mode_valid=%d\n",
+               cur->crtc_id, cur->buffer_id, cur->x, cur->y, cur->width, cur->height, cur->mode_valid);
+        if (cur->mode_valid) logmsg("CRTC_READBACK mode=%s %ux%u %uHz\n", cur->mode.name, cur->mode.hdisplay, cur->mode.vdisplay, cur->mode.vrefresh);
+        drmModeFreeCrtc(cur);
+    } else {
+        logmsg("CRTC_READBACK failed\n");
+    }
+    drmModeConnector *conn2 = drmModeGetConnector(drm_fd, conn->connector_id);
+    if (conn2) { logmsg("CONNECTOR_READBACK id=%u status=%d (1=connected) encoder_id=%u mm=%ux%u\n", conn2->connector_id, conn2->connection, conn2->encoder_id, conn2->mmWidth, conn2->mmHeight); drmModeFreeConnector(conn2); }
 
+    logmsg("HOLD_START epoch=%ld\n", (long)time(NULL));
     for (int i = 0; i < hold_seconds; i++) {
         sleep(1);
-        logmsg("holding... %d/%d\n", i+1, hold_seconds);
+        if (i == 0 || i == hold_seconds-1 || (i % 5) == 4) {
+            drmModeCrtc *c = drmModeGetCrtc(drm_fd, crtc_id);
+            if (c) { logmsg("holding... %d/%d crtc_fb=%u mode_valid=%d\n", i+1, hold_seconds, c->buffer_id, c->mode_valid); drmModeFreeCrtc(c); }
+            else { logmsg("holding... %d/%d (crtc read failed)\n", i+1, hold_seconds); }
+        } else {
+            logmsg("holding... %d/%d\n", i+1, hold_seconds);
+        }
     }
-
     logmsg("HOLD_END epoch=%ld\n", (long)time(NULL));
     logmsg("restoring original crtc\n");
     if (old_crtc) {

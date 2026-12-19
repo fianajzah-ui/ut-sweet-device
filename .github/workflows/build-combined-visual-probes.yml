@@ -1,0 +1,65 @@
+name: Build combined visual probes (aarch64)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/kms-redprobe/**'
+      - 'tools/mir-probe/**'
+      - '.github/workflows/build-combined-visual-probes.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build in arm64 noble container
+        run: |
+          mkdir -p out
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD:/src" -w /src ubuntu:24.04 bash -lc '
+              set -e
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y ca-certificates curl gnupg build-essential pkg-config file \
+                libdrm-dev libgbm-dev libegl1-mesa-dev libgles2-mesa-dev
+              mkdir -p /etc/apt/keyrings
+              curl -fsSL https://repo2.ubports.com/keyring.gpg -o /etc/apt/keyrings/ubports.gpg
+              echo "deb [signed-by=/etc/apt/keyrings/ubports.gpg] https://repo2.ubports.com/ 24.04-2.x main" > /etc/apt/sources.list.d/ubports.list
+              apt-get update
+              apt-get install -y $(apt-cache pkgnames | grep -E "^libmir(client|1client|common|cookie|core).*-dev$" | tr "\n" " ") || true
+              apt-get install -y libmirclient-dev 2>/dev/null || true
+              apt-get install -y libmir1client-dev 2>/dev/null || true
+
+              echo "=== build kms_dumb_red ==="
+              gcc -O2 -Wall -Wextra -o /src/out/kms_dumb_red /src/tools/kms-redprobe/kms_dumb_red.c \
+                $(pkg-config --cflags --libs libdrm)
+
+              echo "=== build kms_redprobe (green gbm/egl) ==="
+              gcc -O2 -Wall -Wextra -o /src/out/kms_gbm_green /src/tools/kms-redprobe/kms_redprobe.c \
+                $(pkg-config --cflags --libs libdrm gbm egl glesv2)
+
+              echo "=== build mir_egl_probe_color ==="
+              MIR_CFLAGS=""; MIR_LIBS=""
+              if pkg-config --exists mirclient 2>/dev/null; then MIR_CFLAGS=$(pkg-config --cflags mirclient); MIR_LIBS=$(pkg-config --libs mirclient); fi
+              if pkg-config --exists mirclient1 2>/dev/null; then MIR_CFLAGS=$(pkg-config --cflags mirclient1); MIR_LIBS=$(pkg-config --libs mirclient1); fi
+              if pkg-config --exists mir1client 2>/dev/null; then MIR_CFLAGS=$(pkg-config --cflags mir1client); MIR_LIBS=$(pkg-config --libs mir1client); fi
+              echo "MIR_CFLAGS=$MIR_CFLAGS MIR_LIBS=$MIR_LIBS"
+              gcc -O2 -Wall -Wextra -o /src/out/mir_egl_probe_color /src/tools/mir-probe/mir_egl_probe_color.c \
+                $MIR_CFLAGS $(pkg-config --cflags --libs egl glesv2) $MIR_LIBS
+
+              file /src/out/kms_dumb_red /src/out/kms_gbm_green /src/out/mir_egl_probe_color
+              sha256sum /src/out/kms_dumb_red /src/out/kms_gbm_green /src/out/mir_egl_probe_color | tee /src/out/SHA256SUMS
+            '
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: combined-visual-probes-aarch64
+          path: out/
