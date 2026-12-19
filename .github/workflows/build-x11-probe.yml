@@ -1,0 +1,40 @@
+name: Build X11 color probe (aarch64)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/x11-probe/**'
+      - '.github/workflows/build-x11-probe.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build in arm64 noble container
+        run: |
+          mkdir -p out
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD:/src" -w /src ubuntu:24.04 bash -lc '
+              set -e
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y build-essential pkg-config file libx11-dev
+              gcc -O2 -Wall -Wextra -o /src/out/x11_color_probe /src/tools/x11-probe/x11_color_probe.c -lX11
+              file /src/out/x11_color_probe
+              ldd /src/out/x11_color_probe || true
+              sha256sum /src/out/x11_color_probe | tee /src/out/x11_color_probe.sha256
+            '
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: x11-color-probe-aarch64
+          path: out/
