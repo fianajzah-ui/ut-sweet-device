@@ -38,9 +38,9 @@ jobs:
                 libqtdbusmock1-dev libqtdbustest1-dev liblomiri-app-launch-dev \
                 libudev-dev liblomiri-api-dev liblomiri-shell-api-dev \
                 liblomiri-url-dispatcher-dev libxkbcommon-dev libxrender-dev \
-                mir1-renderer-gl-dev pkg-config python3 \
+                mir1-renderer-gl-dev mir1test-dev pkg-config python3 \
                 qtbase5-dev qtbase5-private-dev qtdeclarative5-dev qtdeclarative5-private-dev \
-                quilt uuid-dev libboost-filesystem-dev libboost-system-dev || true
+                quilt uuid-dev libboost-filesystem-dev libboost-system-dev valgrind || true
 
               # some deps may have slightly different names; try common alternatives
               apt-get install -y googletest || true
@@ -57,7 +57,7 @@ jobs:
               export DEBEMAIL="utdebug@local"
               dch --local +instr1 "Instrument MirGlBuffer bind readback (debug)" || true
 
-              dpkg-buildpackage -us -uc -b -j2
+              dpkg-buildpackage -us -uc -b -j2 -d
 
               cd /work
               ls -la *.deb *.ddeb 2>/dev/null || true
