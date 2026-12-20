@@ -1,0 +1,90 @@
+name: Build Mir 1.8.3 instrumented (aarch64 noble)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build in arm64 noble container
+        run: |
+          mkdir -p out
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD:/src" -w /work ubuntu:24.04 bash -lc '
+              set -e
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y ca-certificates curl gnupg git dpkg-dev debhelper devscripts fakeroot build-essential \
+                cmake pkg-config python3 quilt
+
+              mkdir -p /etc/apt/keyrings
+              curl -fsSL https://repo2.ubports.com/keyring.gpg -o /etc/apt/keyrings/ubports.gpg
+              echo "deb [signed-by=/etc/apt/keyrings/ubports.gpg] https://repo2.ubports.com/ 24.04-2.x main" > /etc/apt/sources.list.d/ubports.list
+              echo "deb-src [signed-by=/etc/apt/keyrings/ubports.gpg] https://repo2.ubports.com/ 24.04-2.x main" >> /etc/apt/sources.list.d/ubports.list
+              # also ubuntu ports for build deps
+              apt-get update
+
+              # get packaging (for patches + control deps)
+              git clone --depth 1 --branch ubports/24.04-2.x https://gitlab.com/ubports/development/core/packaging/mir.git mir-pkg
+
+              # install build deps from control (best effort)
+              apt-get install -y $(grep -oP "(?<=Build-Depends:|Build-Depends-Indep:).*" mir-pkg/debian/control | tr "," "\n" | sed "s/([^)]*)//g" | sed "s/\[[^]]*\]//g" | awk "{print \$1}" | grep -v "^$" | sort -u) || true
+              # common mir build deps that may be missed by rough parse
+              apt-get install -y \
+                libboost-dev libboost-filesystem-dev libboost-system-dev libboost-program-options-dev \
+                libboost-iostreams-dev libboost-thread-dev libboost-date-time-dev \
+                libegl1-mesa-dev libgles2-mesa-dev libgbm-dev libdrm-dev libudev-dev \
+                libxkbcommon-dev libumockdev-dev umockdev libglib2.0-dev \
+                libfreetype6-dev libevdev-dev libinput-dev libwayland-dev \
+                libx11-dev libx11-xcb-dev libxcursor-dev libxrandr-dev libxcb1-dev \
+                libxcb-composite0-dev libxcb-xfixes0-dev libxcb-render0-dev libxcb-render-util0-dev \
+                libyaml-cpp-dev liblttng-ust-dev \
+                libgtest-dev google-mock googletest valgrind || true
+
+              git clone --depth 1 --branch v1.8.3 https://github.com/canonical/mir.git mir-src
+              cd mir-src
+
+              # apply ubports patches
+              if [ -f ../mir-pkg/debian/patches/series ]; then
+                while IFS= read -r p; do
+                  [ -z "$p" ] && continue
+                  case "$p" in \#*) continue ;; esac
+                  echo "=== applying $p ==="
+                  patch -p1 < "../mir-pkg/debian/patches/$p"
+                done < ../mir-pkg/debian/patches/series
+              fi
+
+              # apply our diag patch
+              patch -p1 < /src/patches/mir-diag/0001-mir-ut-diag-gl-bind-texture.patch
+
+              # copy debian packaging (so we build mir1 packages with right names)
+              rm -rf debian
+              cp -r ../mir-pkg/debian debian
+
+              export DEBFULLNAME="UT Debug"
+              export DEBEMAIL="utdebug@local"
+              dch --local +utdiag1 "UT diag: instrument eglCreateImage/glEGLImageTargetTexture2DOES" || true
+
+              dpkg-buildpackage -us -uc -b -j2 -d
+
+              cd /work
+              ls -la *.deb *.ddeb 2>/dev/null || true
+              mkdir -p /src/out
+              cp -v *.deb /src/out/ 2>/dev/null || true
+              cp -v *.ddeb /src/out/ 2>/dev/null || true
+              sha256sum /src/out/* > /src/out/SHA256SUMS || true
+            '
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mir-diag-aarch64
+          path: out/
