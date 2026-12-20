@@ -1,0 +1,62 @@
+name: Repro EGLImage desktop-vs-GLES (llvmpipe)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  repro:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libegl1-mesa-dev libgles2-mesa-dev libgbm-dev libdrm-dev mesa-utils linux-modules-extra-$(uname -r) || true
+          sudo apt-get install -y libegl1-mesa-dev libgles2-mesa-dev libgbm-dev libdrm-dev mesa-utils || true
+
+      - name: Setup drm node (vkms) if missing
+        run: |
+          set -x
+          ls -l /dev/dri || true
+          if [ ! -e /dev/dri/renderD128 ] && [ ! -e /dev/dri/card0 ]; then
+            sudo modprobe vkms || true
+            sudo modprobe virtio-gpu || true
+            sleep 1
+          fi
+          ls -l /dev/dri || true
+          sudo chmod 666 /dev/dri/* 2>/dev/null || true
+          echo "==="
+          ls -l /dev/dri || true
+
+      - name: Build repro
+        run: |
+          gcc -O2 -Wall -Wextra -o /tmp/eglimage_repro tools/eglimage-repro/eglimage_repro.c \
+            $(pkg-config --cflags --libs egl glesv2 gbm libdrm)
+
+      - name: Run (llvmpipe)
+        run: |
+          set +e
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export MESA_LOADER_DRIVER_OVERRIDE=llvmpipe
+          export EGL_PLATFORM=surfaceless
+          echo "=== llvmpipe run ==="
+          /tmp/eglimage_repro 2>&1 | tee /tmp/repro-llvmpipe.txt
+          echo "EXIT=$?"
+
+      - name: Run (default software if different)
+        run: |
+          set +e
+          export LIBGL_ALWAYS_SOFTWARE=1
+          unset MESA_LOADER_DRIVER_OVERRIDE
+          echo "=== default software run ==="
+          /tmp/eglimage_repro 2>&1 | tee /tmp/repro-default.txt
+          echo "EXIT=$?"
+
+      - name: Upload logs
+        uses: actions/upload-artifact@v4
+        with:
+          name: eglimage-repro-logs
+          path: |
+            /tmp/repro-llvmpipe.txt
+            /tmp/repro-default.txt
