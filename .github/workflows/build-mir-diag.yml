@@ -23,7 +23,7 @@ jobs:
               export DEBIAN_FRONTEND=noninteractive
               apt-get update
               apt-get install -y ca-certificates curl gnupg git dpkg-dev debhelper devscripts fakeroot build-essential \
-                cmake pkg-config python3 quilt
+                cmake pkg-config python3 python3-all dh-python quilt equivs
 
               mkdir -p /etc/apt/keyrings
               curl -fsSL https://repo2.ubports.com/keyring.gpg -o /etc/apt/keyrings/ubports.gpg
@@ -36,6 +36,7 @@ jobs:
               git clone --depth 1 --branch ubports/24.04-2.x https://gitlab.com/ubports/development/core/packaging/mir.git mir-pkg
 
               # install build deps from control (best effort)
+              apt-get build-dep -y mir1 || apt-get build-dep -y mir || true
               apt-get install -y $(grep -oP "(?<=Build-Depends:|Build-Depends-Indep:).*" mir-pkg/debian/control | tr "," "\n" | sed "s/([^)]*)//g" | sed "s/\[[^]]*\]//g" | awk "{print \$1}" | grep -v "^$" | sort -u) || true
               # common mir build deps that may be missed by rough parse
               apt-get install -y \
