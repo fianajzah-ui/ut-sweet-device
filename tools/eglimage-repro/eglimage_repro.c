@@ -16,12 +16,18 @@ static PFNGLEGLIMAGETARGETTEXTURE2DOESPROC p_glEGLImageTargetTexture2DOES;
 static PFNEGLCREATEIMAGEKHRPROC p_eglCreateImageKHR;
 static PFNEGLDESTROYIMAGEKHRPROC p_eglDestroyImageKHR;
 static PFNEGLGETPLATFORMDISPLAYEXTPROC p_eglGetPlatformDisplayEXT;
+typedef void (*PFN_glGetTexLevelParameteriv_local)(GLenum target, GLint level, GLenum pname, GLint *params);
+static PFN_glGetTexLevelParameteriv_local p_glGetTexLevelParameteriv;
+#ifndef GL_TEXTURE_WIDTH
+#define GL_TEXTURE_WIDTH 0x1000
+#endif
+#ifndef GL_TEXTURE_HEIGHT
+#define GL_TEXTURE_HEIGHT 0x1001
+#endif
+#ifndef GL_TEXTURE_INTERNAL_FORMAT
+#define GL_TEXTURE_INTERNAL_FORMAT 0x1003
+#endif
 
-static void check(const char *where) {
-    EGLint e = eglGetError();
-    GLenum g = glGetError();
-    fprintf(stderr, "[REPRO] %s eglError=0x%x glError=0x%x\n", where, (unsigned)e, (unsigned)g);
-}
 
 static int run_one(EGLDisplay dpy, EGLContext ctx, const char *label, struct gbm_bo *bo, int prime_fd) {
     fprintf(stderr, "\n[REPRO] === %s ===\n", label);
@@ -61,9 +67,13 @@ static int run_one(EGLDisplay dpy, EGLContext ctx, const char *label, struct gbm
     p_glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, img);
     GLenum errTarget = glGetError();
     GLint tw=-2, th=-2, tfmt=-2;
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &tw);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &th);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &tfmt);
+    if (p_glGetTexLevelParameteriv) {
+        p_glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &tw);
+        p_glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &th);
+        p_glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &tfmt);
+    } else {
+        fprintf(stderr, "[REPRO] glGetTexLevelParameteriv not available\n");
+    }
     GLenum errQuery = glGetError();
     fprintf(stderr, "[REPRO] errAfterTarget=0x%x level0=%dx%d fmt0=0x%x errAfterQuery=0x%x\n",
         (unsigned)errTarget, tw, th, (unsigned)tfmt, (unsigned)errQuery);
@@ -114,6 +124,7 @@ int main(void) {
     p_eglCreateImageKHR = (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
     p_eglDestroyImageKHR = (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
     p_glEGLImageTargetTexture2DOES = (PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)eglGetProcAddress("glEGLImageTargetTexture2DOES");
+    p_glGetTexLevelParameteriv = (PFN_glGetTexLevelParameteriv_local)eglGetProcAddress("glGetTexLevelParameteriv");
     fprintf(stderr, "[REPRO] procs create=%p destroy=%p target=%p\n", (void*)p_eglCreateImageKHR,(void*)p_eglDestroyImageKHR,(void*)p_glEGLImageTargetTexture2DOES);
     if (!p_eglCreateImageKHR || !p_glEGLImageTargetTexture2DOES) return 14;
 
