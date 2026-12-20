@@ -1,8 +1,8 @@
 diff --git a/src/modules/QtMir/Application/mirbuffersgtexture.cpp b/src/modules/QtMir/Application/mirbuffersgtexture.cpp
-index 8010c52..b341156 100644
+index 8010c52..639a186 100644
 --- a/src/modules/QtMir/Application/mirbuffersgtexture.cpp
 +++ b/src/modules/QtMir/Application/mirbuffersgtexture.cpp
-@@ -23,216 +23,335 @@
+@@ -23,7 +23,15 @@
  // Qt
  #include <QDebug>
  #include <QtGui/QOpenGLFunctions>
@@ -10,125 +10,19 @@ index 8010c52..b341156 100644
 +#include <QtGui/QOpenGLExtraFunctions>
  #include <QMutexLocker>
 +#include <QDateTime>
- 
--namespace mg = mir::geometry;
--
--class MirGlBuffer
--{
--public:
--    MirGlBuffer(const std::shared_ptr<miral::GLBuffer>& buffer);
--    virtual ~MirGlBuffer();
--
--    static std::shared_ptr<MirGlBuffer> from_mir_buffer(const std::shared_ptr<mir::graphics::Buffer>& buffer);
--
--    void setBuffer(const std::shared_ptr<mir::graphics::Buffer>& buffer);
--    void freeBuffer();
--    bool hasBuffer() const;
--
--    int textureId();
--    QSize textureSize() const;
--    bool hasAlphaChannel() const;
--
--    void bind();
--
--    virtual void updateTextureId() = 0;
--
--protected:
--    virtual void bindTexture() = 0;
--
--    std::shared_ptr<miral::GLBuffer> m_mirBuffer;
--    GLuint m_textureId;
++
 +#include <GLES2/gl2.h>
- 
--private:
--    bool m_needsUpdate;
--    QMutex m_mutex;
--    int m_width;
--    int m_height;
--};
--
--class MirGlBufferTexture : public MirGlBuffer
--{
--public:
--    MirGlBufferTexture(const std::shared_ptr<miral::GLBuffer>& buffer)
--        : MirGlBuffer(buffer)
--          // Strong reference held by base class.
--        , m_texBuf(static_cast<miral::GLTextureBuffer *>(buffer.get()))
--        {}
--
--    void updateTextureId() override
--    {
--        auto cc = QOpenGLContext::currentContext();
--        if (!cc) {
--            qWarning() << "WARNING: MirGlBufferTexture::updateTextureId: no context, no texture. This should not happen!";
--            return; // No context, no texture
--        }
--
--        auto f = cc->functions();
--
--        GLint current_binding;
--        f->glGetIntegerv(GL_TEXTURE_BINDING_2D, &current_binding);
--        m_texBuf->bind();
--        f->glGetIntegerv(GL_TEXTURE_BINDING_2D, (GLint*) &m_textureId);
--        f->glBindTexture(GL_TEXTURE_2D, (GLint) current_binding);
--    }
--
--    void bindTexture() override {
--        m_texBuf->bind();
--    }
++
 +#include <atomic>
 +#include <cstdio>
  
--private:
--    miral::GLTextureBuffer *m_texBuf;
--};
--
--class MirGlBufferTexturesource : public MirGlBuffer
--{
--public:
--    MirGlBufferTexturesource(const std::shared_ptr<miral::GLBuffer>& buffer)
--        : MirGlBuffer(buffer)
--          // Strong reference held by base class.
--        , m_texSourceBuf(static_cast<miral::GLTextureSourceBuffer *>(buffer.get()))
--        {}
--
--    void updateTextureId() override
--    {
--        auto cc = QOpenGLContext::currentContext();
--        if (!cc) {
--            qWarning() << "WARNING: MirGlBufferTexturesource::updateTextureId: no context, no texture. This should not happen!";
--            return; // No context, no texture
--        }
--
--        auto f = cc->functions();
--
--        if (!m_textureId) {
--            f->glGenTextures(1, &m_textureId);
--        }
--    }
--
--    void bindTexture() override
--    {
--        auto cc = QOpenGLContext::currentContext();
--        if (!cc) {
--            qWarning() << "WARNING: MirGlBufferTexturesource::bindTexture: no context, no texture. This should not happen!";
--            return; // No context, no texture
--        }
--
--        auto f = cc->functions();
--
--        f->glBindTexture(GL_TEXTURE_2D, m_textureId);
--
--        m_texSourceBuf->bind();
--
--        // Fix for lp:1583088 - For non-GL clients, Mir uploads the client pixel buffer to a GL texture.
--        // But as it does so, it changes some GL state and neglects to restore it, which breaks Qt's rendering.
--        f->glPixelStorei(GL_UNPACK_ALIGNMENT, 4); // 4 is the default which Qt uses
--    }
-+namespace mg = mir::geometry;
+ namespace mg = mir::geometry;
  
--private:
--    miral::GLTextureSourceBuffer * m_texSourceBuf;
+@@ -227,12 +235,322 @@ bool MirGlBuffer::hasAlphaChannel() const
+     return m_mirBuffer->has_alpha_channel();
+ }
+ 
++
 +static std::atomic<int> g_bindCount{0};
 +static std::atomic<int> g_loggedVersion{0};
 +
@@ -140,42 +34,16 @@ index 8010c52..b341156 100644
 +    GLint colorLoc = -1;
 +    GLint useTexLoc = -1;
 +    bool ok = false;
- };
- 
--MirGlBuffer::MirGlBuffer(const std::shared_ptr<miral::GLBuffer>& buffer) :
--    m_mirBuffer(buffer)
--    , m_textureId(0)
--    , m_needsUpdate(true)
++};
++
 +static QtmirProbeGLState &qtmir_probe_gl()
- {
--    mg::Size size = m_mirBuffer->size();
--    m_height = size.height.as_int();
--    m_width = size.width.as_int();
++{
 +    static QtmirProbeGLState st;
 +    return st;
- }
- 
--MirGlBuffer::~MirGlBuffer()
++}
++
 +static GLuint qtmir_probe_compile(QOpenGLExtraFunctions *ef, GLenum type, const char *src)
- {
--    QMutexLocker locker(&m_mutex);
--
--    auto cc = QOpenGLContext::currentContext();
--    if (!cc) {
--        qWarning() << "WARNING: MirGlBuffer::~MirGlBuffer: no context. This should not happen!";
--    }
--    if (m_textureId && cc) {
--        auto f = cc->functions();
--        if (f) f->glDeleteTextures(1, &m_textureId);
--    }
--}
--
--std::shared_ptr<MirGlBuffer> MirGlBuffer::from_mir_buffer(const std::shared_ptr<mir::graphics::Buffer>& buffer) {
--    auto glBuffer = miral::GLBuffer::from_mir_buffer(buffer);
--    if (glBuffer->type() == miral::GLBuffer::Type::GLTextureSource)
--        return std::make_shared<MirGlBufferTexturesource>(glBuffer);
--    else
--        return std::make_shared<MirGlBufferTexture>(glBuffer);
++{
 +    GLuint sh = ef->glCreateShader(type);
 +    ef->glShaderSource(sh, 1, &src, NULL);
 +    ef->glCompileShader(sh);
@@ -183,19 +51,10 @@ index 8010c52..b341156 100644
 +    ef->glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
 +    if (!ok) { ef->glDeleteShader(sh); return 0; }
 +    return sh;
- }
- 
--void MirGlBuffer::freeBuffer()
++}
++
 +static void qtmir_probe_ensure_prog(QOpenGLExtraFunctions *ef)
- {
--    QMutexLocker locker(&m_mutex);
--
--    if (!m_mirBuffer)
--        return;
--
--    m_mirBuffer->reset();
--    m_width = 0;
--    m_height = 0;
++{
 +    auto &st = qtmir_probe_gl();
 +    if (st.ok) return;
 +    const char *vs =
@@ -229,17 +88,13 @@ index 8010c52..b341156 100644
 +    ef->glGenFramebuffers(1, &st.fbo);
 +    ef->glGenBuffers(1, &st.vbo);
 +    st.ok = true;
- }
- 
--void MirGlBuffer::setBuffer(const std::shared_ptr<mir::graphics::Buffer>& buffer)
++}
++
 +static void qtmir_probe_draw_variant(QOpenGLExtraFunctions *ef, QtmirProbeGLState &st,
 +    GLuint srcTex, int w, int h,
 +    const char *label, bool useTex,
 +    bool setLinear, bool setClampMax0, bool forceAlphaSwizzle)
- {
--    QMutexLocker locker(&m_mutex);
--
--    m_mirBuffer->reset(buffer);
++{
 +    ef->glActiveTexture(GL_TEXTURE0);
 +    ef->glBindTexture(GL_TEXTURE_2D, srcTex);
 +    if (setLinear) {
@@ -258,11 +113,7 @@ index 8010c52..b341156 100644
 +        ef->glTexParameteri(GL_TEXTURE_2D, 0x8E44 /*GL_TEXTURE_SWIZZLE_B*/, GL_BLUE);
 +        ef->glTexParameteri(GL_TEXTURE_2D, 0x8E45 /*GL_TEXTURE_SWIZZLE_A*/, GL_ONE);
 +    }
- 
--    mg::Size size = m_mirBuffer->size();
--    m_height = size.height.as_int();
--    m_width = size.width.as_int();
--    m_needsUpdate = true;
++
 +    GLuint dstTex = 0;
 +    ef->glGenTextures(1, &dstTex);
 +    ef->glBindTexture(GL_TEXTURE_2D, dstTex);
@@ -287,7 +138,7 @@ index 8010c52..b341156 100644
 +        ef->glBindTexture(GL_TEXTURE_2D, srcTex);
 +        ef->glUniform1i(st.samplerLoc, 0);
 +        ef->glUniform1f(st.useTexLoc, useTex ? 1.0f : 0.0f);
-+        ef->glUniform4f(st.colorLoc, 0.0f, 1.0f, 0.0f, 1.0f); // solid green control
++        ef->glUniform4f(st.colorLoc, 0.0f, 1.0f, 0.0f, 1.0f);
 +        const GLfloat verts[] = { -1.f,-1.f,  1.f,-1.f,  -1.f,1.f,  1.f,1.f };
 +        ef->glBindBuffer(GL_ARRAY_BUFFER, st.vbo);
 +        ef->glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STREAM_DRAW);
@@ -311,32 +162,21 @@ index 8010c52..b341156 100644
 +               << "err=" << (unsigned)err;
 +
 +    ef->glDeleteTextures(1, &dstTex);
- }
- 
--bool MirGlBuffer::hasBuffer() const
++}
++
 +static void qtmir_probe_log(const char *stage, GLuint texId, int w, int h, int hasAlpha, int typeTag)
- {
--    if (!m_mirBuffer)
--        return false;
++{
 +    const int n = ++g_bindCount;
- 
--    return !m_mirBuffer->empty();
--}
++
 +    const char *doReadbackEnv = getenv("QTMIR_PROBE_READBACK");
 +    bool doRb = (doReadbackEnv && doReadbackEnv[0] == '1');
 +    FILE *rf = fopen("/run/qtmir-probe-readback", "r");
 +    if (rf) { doRb = true; fclose(rf); }
- 
--int MirGlBuffer::textureId()
--{
--    QMutexLocker locker(&m_mutex);
++
 +    if (!doRb) {
 +        if (n > 40 && (n % 120) != 0) return;
 +    }
- 
--    if (m_needsUpdate) {
--        updateTextureId();
--        m_needsUpdate = false;
++
 +    auto cc = QOpenGLContext::currentContext();
 +    if (!cc) {
 +        qWarning() << "[QTMIR-PROBE]" << stage << "n=" << n << "NO_CONTEXT tex=" << (unsigned)texId << "size=" << w << "x" << h;
@@ -351,10 +191,8 @@ index 8010c52..b341156 100644
 +        const char *renderer = reinterpret_cast<const char*>(f->glGetString(GL_RENDERER));
 +        const char *sl = reinterpret_cast<const char*>(f->glGetString(GL_SHADING_LANGUAGE_VERSION));
 +        qWarning() << "[QTMIR-PROBE-V4] GL_VERSION=" << (ver?ver:"(null)") << "GL_RENDERER=" << (renderer?renderer:"(null)") << "GLSL=" << (sl?sl:"(null)");
-     }
- 
--    return m_textureId;
--}
++    }
++
 +    GLenum errBefore = f->glGetError();
 +    GLint prevTex2D = 0;
 +    GLint prevTexExternal = 0;
@@ -430,7 +268,6 @@ index 8010c52..b341156 100644
 +               << "viewport=" << viewport[0] << viewport[1] << viewport[2] << viewport[3]
 +               << "scissorBox=" << scissorBox[0] << scissorBox[1] << scissorBox[2] << scissorBox[3];
 +
-+    // Variant draws only when readback marker present
 +    if (doRb && ef) {
 +        qtmir_probe_ensure_prog(ef);
 +        auto &st = qtmir_probe_gl();
@@ -469,12 +306,7 @@ index 8010c52..b341156 100644
 +            qWarning() << "[QTMIR-PROBE-V4] shader_prog_failed";
 +        }
 +    }
- 
--QSize MirGlBuffer::textureSize() const
--{
--    return QSize(m_width, m_height);
--}
-+    // Apply fix if marker present (live visual test)
++
 +    FILE *ff2 = fopen("/run/qtmir-probe-fixparams", "r");
 +    if (ff2) {
 +        fclose(ff2);
@@ -495,14 +327,10 @@ index 8010c52..b341156 100644
 +        GLenum fixErr = f->glGetError();
 +        qWarning() << "[QTMIR-PROBE-V4] fixparams_applied tex=" << (unsigned)texId << "n=" << n << "err=" << (unsigned)fixErr;
 +    }
- 
--bool MirGlBuffer::hasAlphaChannel() const
--{
--    return m_mirBuffer->has_alpha_channel();
++
 +    f->glBindTexture(GL_TEXTURE_2D, (GLuint)prevTex2D);
 +    f->glActiveTexture((GLenum)activeTex);
- }
--
++}
  void MirGlBuffer::bind() {
      QMutexLocker locker(&m_mutex);
  
