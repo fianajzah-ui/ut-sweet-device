@@ -38,7 +38,7 @@ jobs:
               # install build deps from control (best effort)
               apt-get build-dep -y mir1 || apt-get build-dep -y mir || true
               apt-get install -y $(grep -oP "(?<=Build-Depends:|Build-Depends-Indep:).*" mir-pkg/debian/control | tr "," "\n" | sed "s/([^)]*)//g" | sed "s/\[[^]]*\]//g" | awk "{print \$1}" | grep -v "^$" | sort -u) || true
-              # common mir build deps that may be missed by rough parse
+              # common mir build deps (critical)
               apt-get install -y \
                 libboost-dev libboost-filesystem-dev libboost-system-dev libboost-program-options-dev \
                 libboost-iostreams-dev libboost-thread-dev libboost-date-time-dev \
@@ -49,9 +49,12 @@ jobs:
                 libxcb-composite0-dev libxcb-xfixes0-dev libxcb-render0-dev libxcb-render-util0-dev \
                 libxcb-res0-dev libxkbcommon-x11-dev libepoxy-dev libglm-dev \
                 libyaml-cpp-dev liblttng-ust-dev \
-                libgtest-dev google-mock googletest valgrind \
-                libprotobuf-dev protobuf-compiler libcapnp-dev capnproto \
-                libnvidia-egl-wayland-dev libwlcs-dev || true
+                libgtest-dev libgmock-dev googletest valgrind \
+                libprotobuf-dev protobuf-compiler libcapnp-dev capnproto
+              # optional (may not exist on all arches/repos)
+              apt-get install -y libnvidia-egl-wayland-dev || true
+              apt-get install -y libwlcs-dev || true
+              apt-get install -y wlcs || true
 
               git clone --depth 1 --branch v1.8.3 https://github.com/canonical/mir.git mir-src
               cd mir-src
