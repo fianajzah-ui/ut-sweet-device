@@ -59,7 +59,7 @@ jobs:
               cp -r ../mir-pkg/debian debian
 
               # Speed up: disable tests build (we only need runtime libs for diag)
-              grep -q "MIR_ENABLE_TESTS=OFF" debian/rules || sed -i '/^COMMON_CONFIGURE_OPTIONS += -DMIR_USE_LD=ld/a COMMON_CONFIGURE_OPTIONS += -DMIR_ENABLE_TESTS=OFF' debian/rules
+              grep -q "MIR_ENABLE_TESTS=OFF" debian/rules || sed -i "/^COMMON_CONFIGURE_OPTIONS += -DMIR_USE_LD=ld/a COMMON_CONFIGURE_OPTIONS += -DMIR_ENABLE_TESTS=OFF" debian/rules
 
               export DEBFULLNAME="UT Debug"
               export DEBEMAIL="utdebug@local"
@@ -72,7 +72,8 @@ jobs:
               mkdir -p /src/out
               cp -v *.deb /src/out/ 2>/dev/null || true
               cp -v *.ddeb /src/out/ 2>/dev/null || true
-              sha256sum /src/out/* > /src/out/SHA256SUMS || true
+              test -n "$(ls /src/out/*.deb 2>/dev/null)" || (echo "ERROR: no .deb produced" && exit 1)
+              sha256sum /src/out/* > /src/out/SHA256SUMS
             '
 
       - name: Upload artifact
