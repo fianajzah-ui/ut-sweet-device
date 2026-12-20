@@ -50,7 +50,8 @@ jobs:
                 libxcb-res0-dev libxkbcommon-x11-dev libepoxy-dev libglm-dev \
                 libyaml-cpp-dev liblttng-ust-dev \
                 libgtest-dev libgmock-dev googletest valgrind \
-                libprotobuf-dev protobuf-compiler libcapnp-dev capnproto
+                libprotobuf-dev protobuf-compiler libcapnp-dev capnproto \
+                libgoogle-glog-dev libgflags-dev
               # optional (may not exist on all arches/repos)
               apt-get install -y libnvidia-egl-wayland-dev || true
               apt-get install -y libwlcs-dev || true
