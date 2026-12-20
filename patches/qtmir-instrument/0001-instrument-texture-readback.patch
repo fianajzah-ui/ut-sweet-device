@@ -1,12 +1,13 @@
 diff --git a/src/modules/QtMir/Application/mirbuffersgtexture.cpp b/src/modules/QtMir/Application/mirbuffersgtexture.cpp
-index 8010c52..31b0ad6 100644
+index 8010c52..62c704d 100644
 --- a/src/modules/QtMir/Application/mirbuffersgtexture.cpp
 +++ b/src/modules/QtMir/Application/mirbuffersgtexture.cpp
-@@ -23,10 +23,129 @@
+@@ -23,10 +23,133 @@
  // Qt
  #include <QDebug>
  #include <QtGui/QOpenGLFunctions>
 +#include <QtGui/QOpenGLContext>
++#include <QtGui/QOpenGLExtraFunctions>
  #include <QMutexLocker>
 +#include <QDateTime>
 +
@@ -60,9 +61,12 @@ index 8010c52..31b0ad6 100644
 +    f->glBindTexture(GL_TEXTURE_2D, texId);
 +    GLenum errAfterBind = f->glGetError();
 +    GLint texW0 = -1, texH0 = -1, texFmt0 = -1;
-+    f->glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &texW0);
-+    f->glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &texH0);
-+    f->glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &texFmt0);
++    auto ef = cc->extraFunctions();
++    if (ef) {
++        ef->glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &texW0);
++        ef->glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &texH0);
++        ef->glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &texFmt0);
++    }
 +    GLenum errAfterQuery = f->glGetError();
 +
 +    if (doRb) {
@@ -132,7 +136,7 @@ index 8010c52..31b0ad6 100644
  class MirGlBuffer
  {
  public:
-@@ -233,6 +352,7 @@ void MirGlBuffer::bind() {
+@@ -233,6 +356,7 @@ void MirGlBuffer::bind() {
      Q_ASSERT(hasBuffer());
  
      bindTexture();
