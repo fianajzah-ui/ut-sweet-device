@@ -47,8 +47,11 @@ jobs:
                 libfreetype6-dev libevdev-dev libinput-dev libwayland-dev \
                 libx11-dev libx11-xcb-dev libxcursor-dev libxrandr-dev libxcb1-dev \
                 libxcb-composite0-dev libxcb-xfixes0-dev libxcb-render0-dev libxcb-render-util0-dev \
+                libxcb-res0-dev libxkbcommon-x11-dev libepoxy-dev libglm-dev \
                 libyaml-cpp-dev liblttng-ust-dev \
-                libgtest-dev google-mock googletest valgrind || true
+                libgtest-dev google-mock googletest valgrind \
+                libprotobuf-dev protobuf-compiler libcapnp-dev capnproto \
+                libnvidia-egl-wayland-dev libwlcs-dev || true
 
               git clone --depth 1 --branch v1.8.3 https://github.com/canonical/mir.git mir-src
               cd mir-src
