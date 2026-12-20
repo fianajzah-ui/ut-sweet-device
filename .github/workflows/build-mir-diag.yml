@@ -5,19 +5,14 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-
-      - name: Build in arm64 noble container
+      - name: Build in arm64 noble container (native)
         run: |
           mkdir -p out
-          docker run --rm --platform linux/arm64 \
+          docker run --rm \
             -v "$PWD:/src" -w /work ubuntu:24.04 bash -lc '
               set -e
               export DEBIAN_FRONTEND=noninteractive
@@ -63,11 +58,14 @@ jobs:
               rm -rf debian
               cp -r ../mir-pkg/debian debian
 
+              # Speed up: disable tests build (we only need runtime libs for diag)
+              grep -q "MIR_ENABLE_TESTS=OFF" debian/rules || sed -i '/^COMMON_CONFIGURE_OPTIONS += -DMIR_USE_LD=ld/a COMMON_CONFIGURE_OPTIONS += -DMIR_ENABLE_TESTS=OFF' debian/rules
+
               export DEBFULLNAME="UT Debug"
               export DEBEMAIL="utdebug@local"
               dch --local +utdiag1 "UT diag: instrument eglCreateImage/glEGLImageTargetTexture2DOES" || true
 
-              dpkg-buildpackage -us -uc -b -j2 -d
+              DEB_BUILD_PROFILES=noinsttest dpkg-buildpackage -us -uc -b -j2 -d
 
               cd /work
               ls -la *.deb *.ddeb 2>/dev/null || true
