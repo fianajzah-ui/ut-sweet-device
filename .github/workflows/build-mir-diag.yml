@@ -41,7 +41,7 @@ jobs:
                 (apt-get build-dep -y ./ || true)
               cd /work
               # Small explicit fallback for tools used by this workflow itself
-              apt-get install -y libglm-dev libnettle-dev libgoogle-glog-dev libgflags-dev || true
+              apt-get install -y libglm-dev nettle-dev libgoogle-glog-dev libgflags-dev || true
 
               git clone --depth 1 --branch v1.8.3 https://github.com/canonical/mir.git mir-src
               cd mir-src
