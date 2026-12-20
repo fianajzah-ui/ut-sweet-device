@@ -116,8 +116,24 @@ int main(void) {
     if (p_eglGetPlatformDisplayEXT)
         dpy = p_eglGetPlatformDisplayEXT(EGL_PLATFORM_GBM_MESA, gbm, NULL);
     if (dpy == EGL_NO_DISPLAY) dpy = eglGetDisplay((EGLNativeDisplayType)gbm);
-    fprintf(stderr, "[REPRO] dpy=%p\n", (void*)dpy);
-    if (!eglInitialize(dpy, NULL, NULL)) { fprintf(stderr, "[REPRO] eglInitialize failed 0x%x\n", eglGetError()); return 13; }
+    fprintf(stderr, "[REPRO] gbm dpy=%p\n", (void*)dpy);
+    int init_ok = (dpy != EGL_NO_DISPLAY) && eglInitialize(dpy, NULL, NULL);
+    fprintf(stderr, "[REPRO] gbm eglInitialize ok=%d err=0x%x\n", init_ok, (unsigned)eglGetError());
+    EGLDisplay surf_dpy = EGL_NO_DISPLAY;
+    if (p_eglGetPlatformDisplayEXT) {
+        surf_dpy = p_eglGetPlatformDisplayEXT(0x31DD /*EGL_PLATFORM_SURFACELESS_MESA*/, EGL_DEFAULT_DISPLAY, NULL);
+        fprintf(stderr, "[REPRO] surfaceless dpy=%p\n", (void*)surf_dpy);
+        if (surf_dpy != EGL_NO_DISPLAY) {
+            EGLint mj=0,mn=0; 
+            if (eglInitialize(surf_dpy, &mj, &mn)) fprintf(stderr, "[REPRO] surfaceless initialized %d.%d\n", mj,mn);
+            else fprintf(stderr, "[REPRO] surfaceless init failed 0x%x\n", (unsigned)eglGetError());
+        }
+    }
+    if (!init_ok) {
+        if (surf_dpy == EGL_NO_DISPLAY) return 13;
+        dpy = surf_dpy; /* use surfaceless for contexts too */
+        init_ok = 1;
+    }
 
     const char *exts = eglQueryString(dpy, EGL_EXTENSIONS);
     fprintf(stderr, "[REPRO] EGL_EXTENSIONS has dma_buf_import=%s\n", (exts && strstr(exts,"EGL_EXT_image_dma_buf_import"))?"yes":"no");
@@ -128,32 +144,44 @@ int main(void) {
     fprintf(stderr, "[REPRO] procs create=%p destroy=%p target=%p\n", (void*)p_eglCreateImageKHR,(void*)p_eglDestroyImageKHR,(void*)p_glEGLImageTargetTexture2DOES);
     if (!p_eglCreateImageKHR || !p_glEGLImageTargetTexture2DOES) return 14;
 
-    /* GLES2 context */
+    /* pick display that has configs */
+    EGLDisplay cdpy = dpy;
     static const EGLint gles_cfg[] = { EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,EGL_NONE };
     EGLConfig cfg=NULL; EGLint n=0;
-    eglChooseConfig(dpy, gles_cfg, &cfg, 1, &n);
-    fprintf(stderr, "[REPRO] gles cfg n=%d\n", n);
+    eglChooseConfig(cdpy, gles_cfg, &cfg, 1, &n);
+    fprintf(stderr, "[REPRO] gles cfg n=%d on gbm dpy\n", n);
+    if (n==0 && surf_dpy != EGL_NO_DISPLAY) {
+        cdpy = surf_dpy;
+        eglChooseConfig(cdpy, gles_cfg, &cfg, 1, &n);
+        fprintf(stderr, "[REPRO] gles cfg n=%d on surfaceless dpy\n", n);
+    }
     static const EGLint gles_ctx[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
     EGLContext gles = EGL_NO_CONTEXT;
-    if (n>0) gles = eglCreateContext(dpy, cfg, EGL_NO_CONTEXT, gles_ctx);
-    fprintf(stderr, "[REPRO] gles ctx=%p err=0x%x\n", (void*)gles, (unsigned)eglGetError());
+    if (n>0) gles = eglCreateContext(cdpy, cfg, EGL_NO_CONTEXT, gles_ctx);
+    fprintf(stderr, "[REPRO] gles ctx=%p err=0x%x (dpy=%p)\n", (void*)gles, (unsigned)eglGetError(), (void*)cdpy);
 
     /* desktop GL context */
     eglBindAPI(EGL_OPENGL_API);
     static const EGLint gl_cfg[] = { EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,EGL_NONE };
     EGLConfig cfg2=NULL; n=0;
-    eglChooseConfig(dpy, gl_cfg, &cfg2, 1, &n);
-    fprintf(stderr, "[REPRO] desktop cfg n=%d\n", n);
+    EGLDisplay cdpy2 = dpy;
+    eglChooseConfig(cdpy2, gl_cfg, &cfg2, 1, &n);
+    fprintf(stderr, "[REPRO] desktop cfg n=%d on gbm dpy\n", n);
+    if (n==0 && surf_dpy != EGL_NO_DISPLAY) {
+        cdpy2 = surf_dpy;
+        eglChooseConfig(cdpy2, gl_cfg, &cfg2, 1, &n);
+        fprintf(stderr, "[REPRO] desktop cfg n=%d on surfaceless dpy\n", n);
+    }
     EGLContext desktop = EGL_NO_CONTEXT;
-    if (n>0) desktop = eglCreateContext(dpy, cfg2, EGL_NO_CONTEXT, NULL);
-    fprintf(stderr, "[REPRO] desktop ctx=%p err=0x%x\n", (void*)desktop, (unsigned)eglGetError());
+    if (n>0) desktop = eglCreateContext(cdpy2, cfg2, EGL_NO_CONTEXT, NULL);
+    fprintf(stderr, "[REPRO] desktop ctx=%p err=0x%x (dpy=%p)\n", (void*)desktop, (unsigned)eglGetError(), (void*)cdpy2);
     eglBindAPI(EGL_OPENGL_ES_API);
 
     int rg=99, rd=99;
-    if (gles != EGL_NO_CONTEXT) rg = run_one(dpy, gles, "GLES2", bo, prime_fd);
+    if (gles != EGL_NO_CONTEXT) rg = run_one(cdpy, gles, "GLES2", bo, prime_fd);
     else fprintf(stderr, "[REPRO] skipping GLES2 (no context)\n");
     eglBindAPI(EGL_OPENGL_API);
-    if (desktop != EGL_NO_CONTEXT) rd = run_one(dpy, desktop, "DESKTOP_GL", bo, prime_fd);
+    if (desktop != EGL_NO_CONTEXT) rd = run_one(cdpy2, desktop, "DESKTOP_GL", bo, prime_fd);
     else fprintf(stderr, "[REPRO] skipping DESKTOP_GL (no context)\n");
 
     fprintf(stderr, "\n[REPRO] RESULT gles=%d desktop=%d\n", rg, rd);
