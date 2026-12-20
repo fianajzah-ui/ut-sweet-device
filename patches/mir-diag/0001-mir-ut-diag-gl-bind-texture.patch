@@ -1,5 +1,5 @@
 diff --git a/src/platforms/mesa/server/buffer_allocator.cpp b/src/platforms/mesa/server/buffer_allocator.cpp
-index c687cee..3a5dd2f 100644
+index c687cee..3d79297 100644
 --- a/src/platforms/mesa/server/buffer_allocator.cpp
 +++ b/src/platforms/mesa/server/buffer_allocator.cpp
 @@ -40,6 +40,29 @@
@@ -32,15 +32,31 @@ index c687cee..3a5dd2f 100644
  #include <EGL/eglext.h>
  #include MIR_SERVER_GL_H
  #include MIR_SERVER_GLEXT_H
-@@ -85,9 +108,28 @@ public:
+@@ -50,6 +73,8 @@
+ #include <gbm.h>
+ #include <cassert>
+ #include <fcntl.h>
++#include <sys/stat.h>
++#include <unistd.h>
+ 
+ #include <wayland-server.h>
+ 
+@@ -85,9 +110,36 @@ public:
  
      void gl_bind_to_texture() override
      {
++        gbm_bo* bo_raw{bo.get()};
++        unsigned bo_w = bo_raw ? gbm_bo_get_width(bo_raw) : 0;
++        unsigned bo_h = bo_raw ? gbm_bo_get_height(bo_raw) : 0;
++        unsigned bo_stride = bo_raw ? gbm_bo_get_stride(bo_raw) : 0;
++        unsigned bo_fmt = bo_raw ? gbm_bo_get_format(bo_raw) : 0;
 +        mir_ut_diag_ctx("gl_bind_to_texture:before_ensure");
-+        fprintf(stderr, "[MIR-UT-DIAG] gl_bind_to_texture: egl_image(before)=%p\n", (void*)egl_image);
++        fprintf(stderr, "[MIR-UT-DIAG] gl_bind_to_texture: bo=%p ino=%llu w=%u h=%u stride=%u format=0x%x egl_image(before)=%p\n",
++            (void*)bo_raw, diag_ino, bo_w, bo_h, bo_stride, bo_fmt, (void*)egl_image);
++        eglGetError(); // clear stale EGL error
          ensure_egl_image();
-+        EGLint err_after_create = eglGetError();
-+        fprintf(stderr, "[MIR-UT-DIAG] gl_bind_to_texture: egl_image(after)=%p eglGetError=0x%x\n", (void*)egl_image, (unsigned)err_after_create);
++        EGLint err_after_ensure = eglGetError();
++        fprintf(stderr, "[MIR-UT-DIAG] gl_bind_to_texture: egl_image(after)=%p eglGetError(after_ensure)=0x%x\n", (void*)egl_image, (unsigned)err_after_ensure);
  
 +        GLint bound_tex = -1;
 +        GLint tex_w0 = -2, tex_h0 = -2, tex_fmt0 = -2;
@@ -56,12 +72,21 @@ index c687cee..3a5dd2f 100644
 +            p_getlevel(GL_TEXTURE_2D, 0, 0x1003 /*GL_TEXTURE_INTERNAL_FORMAT*/, &tex_fmt0);
 +        }
 +        GLenum err_after_query = glGetError();
-+        fprintf(stderr, "[MIR-UT-DIAG] gl_bind_to_texture: bound_tex=%d errAfterTarget=0x%x level0=%dx%d fmt0=0x%x errAfterQuery=0x%x getlevel=%p\n",
-+            (int)bound_tex, (unsigned)err_after_target, (int)tex_w0, (int)tex_h0, (int)tex_fmt0, (unsigned)err_after_query, (void*)p_getlevel);
++        fprintf(stderr, "[MIR-UT-DIAG] gl_bind_to_texture: bound_tex=%d errAfterTarget=0x%x level0=%dx%d fmt0=0x%x errAfterQuery=0x%x getlevel=%p bo=%p ino=%llu w=%u h=%u stride=%u format=0x%x\n",
++            (int)bound_tex, (unsigned)err_after_target, (int)tex_w0, (int)tex_h0, (int)tex_fmt0, (unsigned)err_after_query, (void*)p_getlevel,
++            (void*)bo_raw, diag_ino, bo_w, bo_h, bo_stride, bo_fmt);
      }
  
  protected:
-@@ -123,11 +165,20 @@ private:
+@@ -97,6 +149,7 @@ protected:
+     std::shared_ptr<mg::EGLExtensions> const egl_extensions;
+     EGLDisplay egl_display;
+     EGLImageKHR egl_image;
++    unsigned long long diag_ino = 0;
+ };
+ 
+ class NativePixmapTextureBinder : public EGLImageBufferTextureBinder
+@@ -123,11 +176,21 @@ private:
                  EGL_NONE
              };
  
@@ -72,6 +97,7 @@ index c687cee..3a5dd2f 100644
 +                (unsigned)gbm_bo_get_stride(bo_raw),
 +                (unsigned)gbm_bo_get_format(bo_raw));
 +
++            eglGetError(); // clear stale
              egl_image = egl_extensions->eglCreateImageKHR(egl_display,
                                                            EGL_NO_CONTEXT,
                                                            EGL_NATIVE_PIXMAP_KHR,
@@ -82,26 +108,33 @@ index c687cee..3a5dd2f 100644
              if (egl_image == EGL_NO_IMAGE_KHR)
                  BOOST_THROW_EXCEPTION(mg::egl_error("Failed to create EGLImage"));
          }
-@@ -178,11 +229,22 @@ private:
+@@ -178,11 +241,29 @@ private:
                  EGL_NONE
              };
  
-+            fprintf(stderr, "[MIR-UT-DIAG] ensure_egl_image: path=DMA_BUF bo=%p w=%u h=%u stride=%u format=0x%x fourcc=%d fd=%d offset=0\n",
++            struct stat st;
++            unsigned long long ino = 0;
++            if (fstat((int)prime_fd, &st) == 0) ino = (unsigned long long)st.st_ino;
++            diag_ino = ino;
++            fprintf(stderr, "[MIR-UT-DIAG] ensure_egl_image: path=DMA_BUF bo=%p w=%u h=%u stride=%u format=0x%x fourcc=%d fd=%d ino=%llu offset=0\n",
 +                (void*)bo_raw,
 +                (unsigned)gbm_bo_get_width(bo_raw),
 +                (unsigned)gbm_bo_get_height(bo_raw),
 +                (unsigned)gbm_bo_get_stride(bo_raw),
 +                (unsigned)gbm_bo_get_format(bo_raw),
 +                (int)gbm_bo_get_format(bo_raw),
-+                (int)prime_fd);
++                (int)prime_fd,
++                ino);
 +
++            eglGetError(); // clear stale
              egl_image = egl_extensions->eglCreateImageKHR(egl_display,
                                                            EGL_NO_CONTEXT,
                                                            EGL_LINUX_DMA_BUF_EXT,
                                                            static_cast<EGLClientBuffer>(nullptr),
                                                            image_attrs_X);
 +            EGLint e = eglGetError();
-+            fprintf(stderr, "[MIR-UT-DIAG] ensure_egl_image: DMA_BUF eglCreateImageKHR=%p eglGetError=0x%x\n", (void*)egl_image, (unsigned)e);
++            fprintf(stderr, "[MIR-UT-DIAG] ensure_egl_image: DMA_BUF eglCreateImageKHR=%p eglGetError=0x%x ino=%llu w=%u h=%u stride=%u format=0x%x\n", (void*)egl_image, (unsigned)e, ino,
++                (unsigned)gbm_bo_get_width(bo_raw), (unsigned)gbm_bo_get_height(bo_raw), (unsigned)gbm_bo_get_stride(bo_raw), (unsigned)gbm_bo_get_format(bo_raw));
              if (egl_image == EGL_NO_IMAGE_KHR)
                  BOOST_THROW_EXCEPTION(mg::egl_error("Failed to create EGLImage"));
          }
