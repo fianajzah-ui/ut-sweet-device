@@ -35,28 +35,13 @@ jobs:
               # get packaging (for patches + control deps)
               git clone --depth 1 --branch ubports/24.04-2.x https://gitlab.com/ubports/development/core/packaging/mir.git mir-pkg
 
-              # install build deps from control (best effort)
-              apt-get build-dep -y mir1 || apt-get build-dep -y mir || true
-              apt-get install -y $(grep -oP "(?<=Build-Depends:|Build-Depends-Indep:).*" mir-pkg/debian/control | tr "," "\n" | sed "s/([^)]*)//g" | sed "s/\[[^]]*\]//g" | awk "{print \$1}" | grep -v "^$" | sort -u) || true
-              # common mir build deps (critical)
-              apt-get install -y \
-                libboost-dev libboost-filesystem-dev libboost-system-dev libboost-program-options-dev \
-                libboost-iostreams-dev libboost-thread-dev libboost-date-time-dev \
-                libegl1-mesa-dev libgles2-mesa-dev libgbm-dev libdrm-dev libudev-dev \
-                libxkbcommon-dev libumockdev-dev umockdev libglib2.0-dev \
-                libfreetype6-dev libevdev-dev libinput-dev libwayland-dev \
-                libx11-dev libx11-xcb-dev libxcursor-dev libxrandr-dev libxcb1-dev \
-                libxcb-composite0-dev libxcb-xfixes0-dev libxcb-render0-dev libxcb-render-util0-dev \
-                libxcb-res0-dev libxkbcommon-x11-dev libepoxy-dev libglm-dev \
-                libyaml-cpp-dev liblttng-ust-dev \
-                libgtest-dev libgmock-dev googletest valgrind \
-                libprotobuf-dev protobuf-compiler libcapnp-dev capnproto \
-                libgoogle-glog-dev libgflags-dev \
-                libnettle-dev
-              # optional (may not exist on all arches/repos)
-              apt-get install -y libnvidia-egl-wayland-dev || true
-              apt-get install -y libwlcs-dev || true
-              apt-get install -y wlcs || true
+              # Install all declared build-deps from packaging control (authoritative)
+              cd mir-pkg
+              mk-build-deps --install --remove --tool "apt-get -o Debug::pkgProblemResolver=yes --no-install-recommends -y" debian/control || \
+                (apt-get build-dep -y ./ || true)
+              cd /work
+              # Small explicit fallback for tools used by this workflow itself
+              apt-get install -y libglm-dev libnettle-dev libgoogle-glog-dev libgflags-dev || true
 
               git clone --depth 1 --branch v1.8.3 https://github.com/canonical/mir.git mir-src
               cd mir-src
