@@ -2,7 +2,7 @@ diff --git a/src/modules/QtMir/Application/mirbuffersgtexture.cpp b/src/modules/
 index 8010c52..639a186 100644
 --- a/src/modules/QtMir/Application/mirbuffersgtexture.cpp
 +++ b/src/modules/QtMir/Application/mirbuffersgtexture.cpp
-@@ -23,7 +23,15 @@
+@@ -23,7 +23,17 @@
  // Qt
  #include <QDebug>
  #include <QtGui/QOpenGLFunctions>
@@ -15,10 +15,12 @@ index 8010c52..639a186 100644
 +
 +#include <atomic>
 +#include <cstdio>
++#include <typeinfo>
++#include <unistd.h>
  
  namespace mg = mir::geometry;
  
-@@ -227,12 +235,322 @@ bool MirGlBuffer::hasAlphaChannel() const
+@@ -227,12 +235,325 @@ bool MirGlBuffer::hasAlphaChannel() const
      return m_mirBuffer->has_alpha_channel();
  }
  
@@ -337,6 +339,9 @@ index 8010c52..639a186 100644
      Q_ASSERT(hasBuffer());
  
      bindTexture();
++    if (m_mirBuffer) {
++        qWarning() << "[QTMIR-PROBE] buffer class:" << typeid(*m_mirBuffer).name() << "pid:" << (int)getpid() << "tex=" << (unsigned)m_textureId << "size=" << m_width << "x" << m_height;
++    }
 +    qtmir_probe_log("bind", m_textureId, m_width, m_height, m_mirBuffer ? (int)m_mirBuffer->has_alpha_channel() : -1, 0);
  }
  
