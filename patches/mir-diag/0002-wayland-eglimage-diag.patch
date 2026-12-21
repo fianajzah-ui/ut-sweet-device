@@ -1,0 +1,76 @@
+--- a/src/platform/graphics/egl_wayland_allocator.cpp
++++ b/src/platform/graphics/egl_wayland_allocator.cpp
+@@ -33,6 +33,11 @@
+ #include "mir/graphics/program_factory.h"
+ #include "mir/graphics/program.h"
+ 
++#include <cstdio>
++#include <cinttypes>
++#include <unistd.h>
++#include <EGL/eglext.h>
++
+ #include MIR_SERVER_GL_H
+ 
+ namespace mg = mir::graphics;
+@@ -124,6 +129,9 @@
+           egl_format{get_wl_egl_format(buffer, *extensions.wayland)},
+           wayland_executor{std::move(wayland_executor)}
+     {
++        std::fprintf(stderr, "[MIR-UT-DIAG-WL] pid=%d WaylandTexBuffer ctor entry buf=%p tex=%u size=%dx%d egl_format=0x%x layout=%d\n",
++            (int)getpid(), (void*)buffer, tex, size_.width.as_int(), size_.height.as_int(), (unsigned)egl_format, (int)layout_);
++        std::fflush(stderr);
+         if (egl_format != EGL_TEXTURE_RGB && egl_format != EGL_TEXTURE_RGBA)
+         {
+             BOOST_THROW_EXCEPTION((std::runtime_error{"YUV textures unimplemented"}));
+@@ -137,6 +145,7 @@
+                 EGL_NONE
+             };
+ 
++        while (eglGetError() != EGL_SUCCESS) {}
+         auto egl_image = extensions.eglCreateImageKHR(
+             eglGetCurrentDisplay(),
+             EGL_NO_CONTEXT,
+@@ -144,11 +153,25 @@
+             buffer,
+             image_attrs);
+ 
++        std::fprintf(stderr, "[MIR-UT-DIAG-WL] pid=%d eglCreateImageKHR image=%p eglGetError=0x%x buf=%p size=%dx%d\n",
++            (int)getpid(), (void*)egl_image, (unsigned)eglGetError(), (void*)buffer, size_.width.as_int(), size_.height.as_int());
++        std::fflush(stderr);
+         if (egl_image == EGL_NO_IMAGE_KHR)
+             BOOST_THROW_EXCEPTION(mg::egl_error("Failed to create EGLImage"));
+ 
+         glBindTexture(GL_TEXTURE_2D, tex);
+         extensions.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, egl_image);
++        {
++            GLenum err = glGetError();
++            GLint w = -1, h = -1, ifmt = -1;
++            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
++            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
++            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &ifmt);
++            GLenum err2 = glGetError();
++            std::fprintf(stderr, "[MIR-UT-DIAG-WL] pid=%d after glEGLImageTargetTexture2DOES err=0x%x level0=%dx%d ifmt=0x%x err2=0x%x tex=%u size=%dx%d\n",
++                (int)getpid(), (unsigned)err, (int)w, (int)h, (unsigned)ifmt, (unsigned)err2, tex, size_.width.as_int(), size_.height.as_int());
++            std::fflush(stderr);
++        }
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+@@ -237,6 +260,8 @@
+ 
+     void bind() override
+     {
++        std::fprintf(stderr, "[MIR-UT-DIAG-WL] pid=%d bind() tex=%u size=%dx%d\n", (int)getpid(), tex, size_.width.as_int(), size_.height.as_int());
++        std::fflush(stderr);
+         glBindTexture(GL_TEXTURE_2D, tex);
+ 
+         std::lock_guard<decltype(consumed_mutex)> lock(consumed_mutex);
+@@ -286,6 +311,8 @@
+     mg::EGLExtensions const& extensions,
+     std::shared_ptr<mir::Executor> wayland_executor) -> std::unique_ptr<mg::Buffer>
+ {
++    std::fprintf(stderr, "[MIR-UT-DIAG-WL] pid=%d buffer_from_resource entry buffer=%p\n", (int)getpid(), (void*)buffer);
++    std::fflush(stderr);
+     return std::make_unique<WaylandTexBuffer>(
+         buffer,
+         ctx,
