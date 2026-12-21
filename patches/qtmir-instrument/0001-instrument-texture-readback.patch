@@ -340,7 +340,7 @@ index 8010c52..639a186 100644
  
      bindTexture();
 +    if (m_mirBuffer) {
-+        qWarning() << "[QTMIR-PROBE] buffer class:" << typeid(*m_mirBuffer).name() << "pid:" << (int)getpid() << "tex=" << (unsigned)m_textureId << "size=" << m_width << "x" << m_height;
++        qWarning() << "[QTMIR-PROBE] buffer class:" << typeid(*m_mirBuffer).name() << "pid:" << (int)getpid() << "buf:" << (void*)m_mirBuffer.get() << "tex=" << (unsigned)m_textureId << "size=" << m_width << "x" << m_height;
 +    }
 +    qtmir_probe_log("bind", m_textureId, m_width, m_height, m_mirBuffer ? (int)m_mirBuffer->has_alpha_channel() : -1, 0);
  }
