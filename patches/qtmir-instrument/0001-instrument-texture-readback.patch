@@ -341,3 +341,22 @@ index 8010c52..639a186 100644
  }
  
  MirBufferSGTexture::MirBufferSGTexture()
+--- a/src/platforms/mirserver/miral/mirbuffer.cpp
++++ b/src/platforms/mirserver/miral/mirbuffer.cpp
+@@ -16,6 +16,8 @@
+  */
+ 
+ #include "mirbuffer.h"
++#include <typeinfo>
++#include <unistd.h>
+ 
+ #include <mir/graphics/buffer.h>
+ #include "mir/graphics/texture.h"
+@@ -132,6 +134,7 @@
+     }
+ 
+     if (auto const texture = dynamic_cast<mir::graphics::gl::Texture*>(wrapped->native_buffer_base())) {
++        qWarning() << "[QTMIR-PROBE] texture class:" << typeid(*texture).name() << "pid:" << (int)getpid();
+         texture->bind();
+     } else {
+         throw std::logic_error("Buffer does not support GL rendering");
