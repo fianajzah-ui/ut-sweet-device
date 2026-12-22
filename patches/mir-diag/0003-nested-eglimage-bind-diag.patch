@@ -1,0 +1,97 @@
+--- a/src/server/graphics/nested/buffer.cpp
++++ b/src/server/graphics/nested/buffer.cpp
+@@ -32,6 +32,13 @@
+ #include <string.h>
+ #include <boost/throw_exception.hpp>
+ #include <stdexcept>
++#include <atomic>
++#include <cstdio>
++#include <dlfcn.h>
++#include <EGL/egl.h>
++#include <EGL/eglext.h>
++#include <GLES2/gl2.h>
++#include <GLES2/gl2ext.h>
+ 
+ namespace mg = mir::graphics;
+ namespace mgn = mir::graphics::nested;
+@@ -74,22 +81,76 @@
+             eglGetCurrentContext()
+         };
+ 
++        static std::atomic<int> diag_count{0};
++        int const n = ++diag_count;
++        bool const do_log = (n <= 10);
++
++        using GlGetErrorFn = GLenum (*)(void);
++        static auto pGlGetError = (GlGetErrorFn)dlsym(RTLD_DEFAULT, "glGetError");
++
+         EGLImageKHR image;
+         auto it = egl_image_map.find(resources);
+-        if (it == egl_image_map.end())
++        bool from_cache = (it != egl_image_map.end());
++        if (!from_cache)
+         {
+             auto hints = native_buffer->egl_image_creation_hints();
++            EGLenum target = std::get<0>(hints);
++            EGLClientBuffer client_buffer = std::get<1>(hints);
++            EGLint* attribs = std::get<2>(hints);
++
++            if (do_log)
++            {
++                std::fprintf(stderr, "[MIR-UT-DIAG-NESTED] bind n=%d cache=no target=0x%x client_buffer=%p\n",
++                    n, (unsigned)target, (void*)client_buffer);
++                if (attribs)
++                {
++                    for (int i = 0; i < 64; ++i)
++                    {
++                        EGLint k = attribs[i];
++                        std::fprintf(stderr, "[MIR-UT-DIAG-NESTED]   attrib[%d]=0x%x (%d)\n", i, (unsigned)k, (int)k);
++                        if (k == EGL_NONE) break;
++                        EGLint v = attribs[i+1];
++                        std::fprintf(stderr, "[MIR-UT-DIAG-NESTED]   attrib[%d]=0x%x (%d) (value)\n", i+1, (unsigned)v, (int)v);
++                        ++i;
++                        if (k == EGL_NONE) break;
++                    }
++                }
++                else
++                {
++                    std::fprintf(stderr, "[MIR-UT-DIAG-NESTED]   attribs=(null)\n");
++                }
++            }
++
+             image = extensions.eglCreateImageKHR(
+                     resources.first, EGL_NO_CONTEXT,
+-                    std::get<0>(hints), std::get<1>(hints), std::get<2>(hints));
++                    target, client_buffer, attribs);
++            EGLint eglErrAfterCreate = eglGetError();
++
++            if (do_log)
++            {
++                std::fprintf(stderr, "[MIR-UT-DIAG-NESTED] eglCreateImageKHR image=%p eglErr=0x%x (%d)\n",
++                    (void*)image, (unsigned)eglErrAfterCreate, (int)eglErrAfterCreate);
++            }
++
+             egl_image_map[resources] = image;
+         }
+         else
+         {
+             image = it->second;
+-        }
+-
++            if (do_log)
++            {
++                std::fprintf(stderr, "[MIR-UT-DIAG-NESTED] bind n=%d cache=yes image=%p\n", n, (void*)image);
++            }
++        }
++
++        if (pGlGetError) { (void)pGlGetError(); } /* clear */
+         extensions.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
++        GLenum glErrAfter = pGlGetError ? pGlGetError() : 0;
++        if (do_log)
++        {
++            std::fprintf(stderr, "[MIR-UT-DIAG-NESTED] after glEGLImageTargetTexture2DOES glErr=0x%x (%u) image=%p\n",
++                (unsigned)glErrAfter, (unsigned)glErrAfter, (void*)image);
++        }
+     }
+ 
+     void gl_bind_to_texture() override
