@@ -1,0 +1,198 @@
+--- a/src/server/graphics/nested/buffer.cpp
++++ b/src/server/graphics/nested/buffer.cpp
+@@ -32,6 +32,13 @@
+ #include <string.h>
+ #include <boost/throw_exception.hpp>
+ #include <stdexcept>
++#include <atomic>
++#include <cstdio>
++#include <dlfcn.h>
++#include <EGL/egl.h>
++#include <EGL/eglext.h>
++#include <GLES2/gl2.h>
++#include <GLES2/gl2ext.h>
+ 
+ namespace mg = mir::graphics;
+ namespace mgn = mir::graphics::nested;
+@@ -74,22 +81,177 @@
+             eglGetCurrentContext()
+         };
+ 
++        static std::atomic<int> diag_count{0};
++        int const n = ++diag_count;
++        bool const do_log = (n <= 3);
++
++        using GlGetErrorFn = GLenum (*)(void);
++        using GlGetIntegervFn = void (*)(GLenum, GLint*);
++        using GlGetTexParameterivFn = void (*)(GLenum, GLenum, GLint*);
++        using GlGenTexturesFn = void (*)(GLsizei, GLuint*);
++        using GlBindTextureFn = void (*)(GLenum, GLuint);
++        using GlDeleteTexturesFn = void (*)(GLsizei, GLuint const*);
++        using GlActiveTextureFn = void (*)(GLenum);
++        static auto pGlGetError = (GlGetErrorFn)dlsym(RTLD_DEFAULT, "glGetError");
++        static auto pGlGetIntegerv = (GlGetIntegervFn)dlsym(RTLD_DEFAULT, "glGetIntegerv");
++        static auto pGlGetTexParameteriv = (GlGetTexParameterivFn)dlsym(RTLD_DEFAULT, "glGetTexParameteriv");
++        static auto pGlGenTextures = (GlGenTexturesFn)dlsym(RTLD_DEFAULT, "glGenTextures");
++        static auto pGlBindTexture = (GlBindTextureFn)dlsym(RTLD_DEFAULT, "glBindTexture");
++        static auto pGlDeleteTextures = (GlDeleteTexturesFn)dlsym(RTLD_DEFAULT, "glDeleteTextures");
++        static auto pGlActiveTexture = (GlActiveTextureFn)dlsym(RTLD_DEFAULT, "glActiveTexture");
++#ifndef GL_TEXTURE_EXTERNAL_OES
++#define GL_TEXTURE_EXTERNAL_OES 0x8D65
++#endif
++#ifndef GL_TEXTURE_BINDING_EXTERNAL_OES
++#define GL_TEXTURE_BINDING_EXTERNAL_OES 0x8D67
++#endif
++#ifndef GL_TEXTURE_IMMUTABLE_FORMAT
++#define GL_TEXTURE_IMMUTABLE_FORMAT 0x912F
++#endif
++
+         EGLImageKHR image;
+         auto it = egl_image_map.find(resources);
+-        if (it == egl_image_map.end())
++        bool from_cache = (it != egl_image_map.end());
++        if (!from_cache)
+         {
+             auto hints = native_buffer->egl_image_creation_hints();
++            EGLenum target = std::get<0>(hints);
++            EGLClientBuffer client_buffer = std::get<1>(hints);
++            EGLint* attribs = std::get<2>(hints);
++
++            if (do_log)
++            {
++                std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] bind n=%d cache=no target=0x%x client_buffer=%p\n",
++                    n, (unsigned)target, (void*)client_buffer);
++                if (attribs)
++                {
++                    for (int i = 0; i < 64; ++i)
++                    {
++                        EGLint k = attribs[i];
++                        std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2]   attrib[%d]=0x%x (%d)\n", i, (unsigned)k, (int)k);
++                        if (k == EGL_NONE) break;
++                        EGLint v = attribs[i+1];
++                        std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2]   attrib[%d]=0x%x (%d) (value)\n", i+1, (unsigned)v, (int)v);
++                        ++i;
++                        if (k == EGL_NONE) break;
++                    }
++                }
++                else
++                {
++                    std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2]   attribs=(null)\n");
++                }
++                std::fflush(stderr);
++            }
++
+             image = extensions.eglCreateImageKHR(
+                     resources.first, EGL_NO_CONTEXT,
+-                    std::get<0>(hints), std::get<1>(hints), std::get<2>(hints));
++                    target, client_buffer, attribs);
++            EGLint eglErrAfterCreate = eglGetError();
++
++            if (do_log)
++            {
++                std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] eglCreateImageKHR image=%p eglErr=0x%x (%d)\n",
++                    (void*)image, (unsigned)eglErrAfterCreate, (int)eglErrAfterCreate);
++                std::fflush(stderr);
++            }
++
+             egl_image_map[resources] = image;
+         }
+         else
+         {
+             image = it->second;
+-        }
+-
++            if (do_log)
++            {
++                std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] bind n=%d cache=yes image=%p\n", n, (void*)image);
++                std::fflush(stderr);
++            }
++        }
++
++        if (do_log)
++        {
++            /* a) save initial state */
++            GLint activeTex = 0;
++            GLint bound2D = 0;
++            GLint boundExternal = 0;
++            if (pGlGetIntegerv) {
++                pGlGetIntegerv(GL_ACTIVE_TEXTURE, &activeTex);
++                pGlGetIntegerv(GL_TEXTURE_BINDING_2D, &bound2D);
++                pGlGetIntegerv(GL_TEXTURE_BINDING_EXTERNAL_OES, &boundExternal);
++            }
++            std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] state activeTex=0x%x bound2D=%d boundExternal=%d\n",
++                (unsigned)activeTex, (int)bound2D, (int)boundExternal);
++
++            /* b) immutable format of currently bound 2D texture (QtMir's) */
++            GLint immutable = -1;
++            if (pGlGetTexParameteriv) {
++                pGlGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_IMMUTABLE_FORMAT, &immutable);
++            }
++            GLenum errAfterImmutable = pGlGetError ? pGlGetError() : 0;
++            std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] bound2D_immutable=%d glErr=0x%x\n",
++                (int)immutable, (unsigned)errAfterImmutable);
++
++            /* c) EGLDisplay used vs current */
++            EGLDisplay dpyUsed = resources.first;
++            EGLDisplay dpyCurrent = eglGetCurrentDisplay();
++            std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] dpyUsed=%p dpyCurrent=%p same=%d\n",
++                (void*)dpyUsed, (void*)dpyCurrent, (dpyUsed == dpyCurrent) ? 1 : 0);
++            std::fflush(stderr);
++
++            /* d) control 1: temp TEXTURE_2D */
++            if (pGlGenTextures && pGlBindTexture && pGlDeleteTextures)
++            {
++                GLuint tmp = 0;
++                pGlGenTextures(1, &tmp);
++                pGlBindTexture(GL_TEXTURE_2D, tmp);
++                if (pGlGetError) { (void)pGlGetError(); } /* clear */
++                extensions.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
++                GLenum err2D = pGlGetError ? pGlGetError() : 0;
++                std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] ctrl TEXTURE_2D tmp=%u glErrAfter=0x%x (%u)\n",
++                    (unsigned)tmp, (unsigned)err2D, (unsigned)err2D);
++                pGlBindTexture(GL_TEXTURE_2D, 0);
++                pGlDeleteTextures(1, &tmp);
++                std::fflush(stderr);
++            }
++
++            /* e) control 2: temp TEXTURE_EXTERNAL_OES */
++            if (pGlGenTextures && pGlBindTexture && pGlDeleteTextures)
++            {
++                GLuint tmp = 0;
++                pGlGenTextures(1, &tmp);
++                pGlBindTexture(GL_TEXTURE_EXTERNAL_OES, tmp);
++                if (pGlGetError) { (void)pGlGetError(); } /* clear */
++                extensions.glEGLImageTargetTexture2DOES(GL_TEXTURE_EXTERNAL_OES, image);
++                GLenum errExt = pGlGetError ? pGlGetError() : 0;
++                std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] ctrl TEXTURE_EXTERNAL_OES tmp=%u glErrAfter=0x%x (%u)\n",
++                    (unsigned)tmp, (unsigned)errExt, (unsigned)errExt);
++                pGlBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
++                pGlDeleteTextures(1, &tmp);
++                std::fflush(stderr);
++            }
++
++            /* f) restore bindings/state and clear errors */
++            if (pGlBindTexture) {
++                pGlBindTexture(GL_TEXTURE_2D, (GLuint)bound2D);
++                pGlBindTexture(GL_TEXTURE_EXTERNAL_OES, (GLuint)boundExternal);
++            }
++            if (pGlActiveTexture) {
++                pGlActiveTexture((GLenum)activeTex);
++            }
++            for (int di = 0; di < 8 && pGlGetError && pGlGetError() != 0; ++di) { /* drain */ }
++            std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] restored bindings; original bind follows\n");
++            std::fflush(stderr);
++        }
++
++        /* original bind (unchanged) */
++        if (pGlGetError) { (void)pGlGetError(); } /* clear */
+         extensions.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
++        GLenum glErrAfter = pGlGetError ? pGlGetError() : 0;
++        if (do_log)
++        {
++            std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] after original glEGLImageTargetTexture2DOES glErr=0x%x (%u) image=%p\n",
++                (unsigned)glErrAfter, (unsigned)glErrAfter, (void*)image);
++            std::fflush(stderr);
++        }
+     }
+ 
+     void gl_bind_to_texture() override
