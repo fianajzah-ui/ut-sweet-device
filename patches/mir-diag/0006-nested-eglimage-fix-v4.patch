@@ -1,0 +1,200 @@
+--- a/src/server/graphics/nested/buffer.cpp
++++ b/src/server/graphics/nested/buffer.cpp
+@@ -32,6 +32,14 @@
+ #include <string.h>
+ #include <boost/throw_exception.hpp>
+ #include <stdexcept>
++#include <atomic>
++#include <cstdio>
++#include <cstdint>
++#include <dlfcn.h>
++#include <EGL/egl.h>
++#include <EGL/eglext.h>
++#include <GLES2/gl2.h>
++#include <GLES2/gl2ext.h>
+ 
+ namespace mg = mir::graphics;
+ namespace mgn = mir::graphics::nested;
+@@ -56,6 +64,12 @@
+     }
+ 
+     ~TextureAccess() {
++    	for(auto& it : egl_image_fix_map)
++    	{
++            EGLDisplay disp = it.first.first;
++            if (it.second)
++                extensions.eglDestroyImageKHR(disp, it.second);
++    	}
+     	for(auto& it : egl_image_map)
+     	{
+             EGLDisplay disp = it.first.first;
+@@ -76,12 +90,20 @@
+ 
+         EGLImageKHR image;
+         auto it = egl_image_map.find(resources);
++        EGLenum hint_target = 0;
++        EGLClientBuffer hint_client_buffer = nullptr;
++        EGLint* hint_attribs = nullptr;
++        bool have_hints = false;
+         if (it == egl_image_map.end())
+         {
+             auto hints = native_buffer->egl_image_creation_hints();
++            hint_target = std::get<0>(hints);
++            hint_client_buffer = std::get<1>(hints);
++            hint_attribs = std::get<2>(hints);
++            have_hints = true;
+             image = extensions.eglCreateImageKHR(
+                     resources.first, EGL_NO_CONTEXT,
+-                    std::get<0>(hints), std::get<1>(hints), std::get<2>(hints));
++                    hint_target, hint_client_buffer, hint_attribs);
+             egl_image_map[resources] = image;
+         }
+         else
+@@ -89,7 +111,139 @@
+             image = it->second;
+         }
+ 
++        /* If we already have a working fallback image for this resources, use it. */
++        auto fit = egl_image_fix_map.find(resources);
++        if (fit != egl_image_fix_map.end() && fit->second)
++        {
++            extensions.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, fit->second);
++            return;
++        }
++
++        using GlGetErrorFn = GLenum (*)(void);
++        static auto pGlGetError = (GlGetErrorFn)dlsym(RTLD_DEFAULT, "glGetError");
++
++        /* Try original bind first (normal path). */
++        for (int di = 0; di < 8 && pGlGetError && pGlGetError() != 0; ++di) { /* drain */ }
+         extensions.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
++        GLenum err_original = pGlGetError ? pGlGetError() : 0;
++        if (err_original == 0)
++            return;
++
++        /* Original failed. Try QCOM modifier variants on the currently bound QtMir 2D texture. */
++        if (!have_hints)
++        {
++            auto hints = native_buffer->egl_image_creation_hints();
++            hint_target = std::get<0>(hints);
++            hint_client_buffer = std::get<1>(hints);
++            hint_attribs = std::get<2>(hints);
++            have_hints = true;
++        }
++        if (!hint_attribs)
++        {
++            std::fprintf(stderr, "[MIR-UT-FIX-NESTED4] original glErr=0x%x no attribs; cannot build modifier variants\n",
++                (unsigned)err_original);
++            std::fflush(stderr);
++            /* keep original (failed) state as before */
++            extensions.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
++            return;
++        }
++
++#ifndef EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT
++#define EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT 0x3443
++#endif
++#ifndef EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT
++#define EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT 0x3444
++#endif
++
++        static std::atomic<int> g_mod_idx{0}; /* 0=unknown, 1=COMPRESSED, 2=TILED2, 3=TILED3 */
++        struct ModTry { const char* name; uint64_t mod; int idx; };
++        static const ModTry tries[] = {
++            {"QCOM_COMPRESSED", 0x0500000000000001ULL, 1},
++            {"QCOM_TILED2",     0x0500000000000002ULL, 2},
++            {"QCOM_TILED3",     0x0500000000000003ULL, 3},
++        };
++
++        int start = g_mod_idx.load();
++        auto build_attrs = [&](EGLint* out, int out_cap, uint64_t modifier) -> bool {
++            int j = 0;
++            /* copy original attrs, skipping existing modifier attrs */
++            for (int i = 0; i < 64 && j < out_cap - 5; ++i)
++            {
++                EGLint k = hint_attribs[i];
++                if (k == EGL_NONE) break;
++                EGLint v = hint_attribs[i+1];
++                if (k == EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT || k == EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT)
++                {
++                    ++i;
++                    continue;
++                }
++                out[j++] = k;
++                out[j++] = v;
++                ++i;
++            }
++            if (j > out_cap - 5) return false;
++            out[j++] = EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT;
++            out[j++] = (EGLint)(modifier & 0xffffffffULL);
++            out[j++] = EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT;
++            out[j++] = (EGLint)((modifier >> 32) & 0xffffffffULL);
++            out[j++] = EGL_NONE;
++            return true;
++        };
++
++        bool success = false;
++        /* order: remembered modifier first (if any), then remaining in canonical order */
++        for (int pass = 0; pass < 2 && !success; ++pass)
++        {
++            for (int t = 0; t < 3 && !success; ++t)
++            {
++                if (pass == 0 && start != 0 && tries[t].idx != start) continue;
++                if (pass == 1 && start != 0 && tries[t].idx == start) continue;
++
++                EGLint attrs2[96];
++                if (!build_attrs(attrs2, 96, tries[t].mod)) continue;
++
++                EGLImageKHR img2 = extensions.eglCreateImageKHR(resources.first, EGL_NO_CONTEXT,
++                    hint_target, hint_client_buffer, attrs2);
++                EGLint eglErrCreate = eglGetError();
++                if (!img2)
++                {
++                    std::fprintf(stderr, "[MIR-UT-FIX-NESTED4] orig_glErr=0x%x try=%s create_failed eglErr=0x%x\n",
++                        (unsigned)err_original, tries[t].name, (unsigned)eglErrCreate);
++                    std::fflush(stderr);
++                    continue;
++                }
++
++                for (int di = 0; di < 8 && pGlGetError && pGlGetError() != 0; ++di) { /* drain */ }
++                extensions.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, img2);
++                GLenum glErr = pGlGetError ? pGlGetError() : 0;
++                std::fprintf(stderr, "[MIR-UT-FIX-NESTED4] orig_glErr=0x%x try=%s eglErrCreate=0x%x glErr=0x%x (%u)%s\n",
++                    (unsigned)err_original, tries[t].name, (unsigned)eglErrCreate, (unsigned)glErr, (unsigned)glErr,
++                    (glErr == 0) ? " SUCCESS" : "");
++                std::fflush(stderr);
++
++                if (glErr == 0)
++                {
++                    /* keep this image alive; replace any previous fallback */
++                    auto old = egl_image_fix_map.find(resources);
++                    if (old != egl_image_fix_map.end() && old->second && old->second != img2)
++                        extensions.eglDestroyImageKHR(resources.first, old->second);
++                    egl_image_fix_map[resources] = img2;
++                    g_mod_idx.store(tries[t].idx);
++                    success = true;
++                }
++                else
++                {
++                    extensions.eglDestroyImageKHR(resources.first, img2);
++                }
++            }
++        }
++
++        if (!success)
++        {
++            /* All variants failed; rebind original so behavior is unchanged from before. */
++            for (int di = 0; di < 8 && pGlGetError && pGlGetError() != 0; ++di) { /* drain */ }
++            extensions.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
++        }
+     }
+ 
+     void gl_bind_to_texture() override
+@@ -116,6 +270,7 @@
+     mg::EGLExtensions extensions;
+     typedef std::pair<EGLDisplay, EGLContext> ImageResources;
+     std::map<ImageResources, EGLImageKHR> egl_image_map;
++    std::map<ImageResources, EGLImageKHR> egl_image_fix_map;
+ };
+ 
+ class PixelAndTextureAccess :
