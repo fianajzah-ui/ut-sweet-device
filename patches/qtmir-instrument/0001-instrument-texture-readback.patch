@@ -348,31 +348,38 @@ index 8010c52..639a186 100644
  MirBufferSGTexture::MirBufferSGTexture()
 --- a/src/platforms/mirserver/miral/mirbuffer.cpp
 +++ b/src/platforms/mirserver/miral/mirbuffer.cpp
-@@ -16,6 +16,11 @@
+@@ -16,6 +16,12 @@
   */
  
  #include "mirbuffer.h"
 +#include <typeinfo>
 +#include <unistd.h>
++#include <dlfcn.h>
 +#include <GLES2/gl2.h>
 +#include <GLES2/gl2ext.h>
 +#include <EGL/egl.h>
  
  #include <mir/graphics/buffer.h>
  #include "mir/graphics/texture.h"
-@@ -100,7 +105,37 @@
+@@ -100,7 +106,42 @@
      }
  
      if (auto texsource = dynamic_cast<mir::renderer::gl::TextureSource*>(wrapped->native_buffer_base())) {
 +#ifndef GL_TEXTURE_BINDING_EXTERNAL_OES
 +#define GL_TEXTURE_BINDING_EXTERNAL_OES 0x8D65
 +#endif
++        using GlGetIntegervFn = void (*)(GLenum, GLint*);
++        using GlGetErrorFn = GLenum (*)(void);
++        using EglGetErrorFn = EGLint (*)(void);
++        static auto pGlGetIntegerv = (GlGetIntegervFn)dlsym(RTLD_DEFAULT, "glGetIntegerv");
++        static auto pGlGetError = (GlGetErrorFn)dlsym(RTLD_DEFAULT, "glGetError");
++        static auto pEglGetError = (EglGetErrorFn)dlsym(RTLD_DEFAULT, "eglGetError");
++
 +        GLint boundTex2D = -1;
 +        GLint boundTexExt = -1;
-+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &boundTex2D);
-+        glGetIntegerv(GL_TEXTURE_BINDING_EXTERNAL_OES, &boundTexExt);
-+        GLenum glErrBefore = glGetError();
-+        EGLint eglErrBefore = eglGetError();
++        if (pGlGetIntegerv) { pGlGetIntegerv(GL_TEXTURE_BINDING_2D, &boundTex2D); pGlGetIntegerv(GL_TEXTURE_BINDING_EXTERNAL_OES, &boundTexExt); }
++        GLenum glErrBefore = pGlGetError ? pGlGetError() : 0;
++        EGLint eglErrBefore = pEglGetError ? pEglGetError() : 0;
 +        int pf = wrapped ? (int)wrapped->pixel_format() : -1;
 +        auto sz = wrapped ? wrapped->size() : mir::geometry::Size{0,0};
 +        qWarning() << "[QTMIR-PROBE] texsource class:" << typeid(*texsource).name()
@@ -384,12 +391,11 @@ index 8010c52..639a186 100644
 +                   << "pixelFormat:" << pf
 +                   << "size:" << sz.width.as_int() << "x" << sz.height.as_int();
          texsource->gl_bind_to_texture();
-+        GLenum glErrAfter = glGetError();
-+        EGLint eglErrAfter = eglGetError();
++        GLenum glErrAfter = pGlGetError ? pGlGetError() : 0;
++        EGLint eglErrAfter = pEglGetError ? pEglGetError() : 0;
 +        GLint boundTex2DAfter = -1;
 +        GLint boundTexExtAfter = -1;
-+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &boundTex2DAfter);
-+        glGetIntegerv(GL_TEXTURE_BINDING_EXTERNAL_OES, &boundTexExtAfter);
++        if (pGlGetIntegerv) { pGlGetIntegerv(GL_TEXTURE_BINDING_2D, &boundTex2DAfter); pGlGetIntegerv(GL_TEXTURE_BINDING_EXTERNAL_OES, &boundTexExtAfter); }
 +        qWarning() << "[QTMIR-PROBE] texsource after gl_bind_to_texture"
 +                   << "glErrAfter:" << (unsigned)glErrAfter
 +                   << "eglErrAfter:" << (unsigned)eglErrAfter
@@ -398,7 +404,7 @@ index 8010c52..639a186 100644
          texsource->secure_for_render();
      } else {
          throw std::logic_error("Buffer does not support GL rendering");
-@@ -132,6 +167,7 @@
+@@ -132,6 +173,7 @@
      }
  
      if (auto const texture = dynamic_cast<mir::graphics::gl::Texture*>(wrapped->native_buffer_base())) {
