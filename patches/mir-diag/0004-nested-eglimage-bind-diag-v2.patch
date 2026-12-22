@@ -14,7 +14,7 @@
  
  namespace mg = mir::graphics;
  namespace mgn = mir::graphics::nested;
-@@ -74,22 +81,177 @@
+@@ -74,22 +81,180 @@
              eglGetCurrentContext()
          };
  
@@ -110,7 +110,8 @@
 +
 +        if (do_log)
 +        {
-+            /* a) save initial state */
++            /* a) drain initial error queue, then save initial state */
++            for (int di = 0; di < 16 && pGlGetError && pGlGetError() != 0; ++di) { /* drain */ }
 +            GLint activeTex = 0;
 +            GLint bound2D = 0;
 +            GLint boundExternal = 0;
@@ -124,17 +125,19 @@
 +
 +            /* b) immutable format of currently bound 2D texture (QtMir's) */
 +            GLint immutable = -1;
-+            if (pGlGetTexParameteriv) {
++            GLenum errAfterImmutable = 0;
++            if (bound2D != 0 && pGlGetTexParameteriv) {
 +                pGlGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_IMMUTABLE_FORMAT, &immutable);
++                errAfterImmutable = pGlGetError ? pGlGetError() : 0;
++                for (int di = 0; di < 16 && pGlGetError && pGlGetError() != 0; ++di) { /* drain */ }
 +            }
-+            GLenum errAfterImmutable = pGlGetError ? pGlGetError() : 0;
-+            std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] bound2D_immutable=%d glErr=0x%x\n",
-+                (int)immutable, (unsigned)errAfterImmutable);
++            std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] bound2D_immutable=%d glErr=0x%x (queried=%d)\n",
++                (int)immutable, (unsigned)errAfterImmutable, (bound2D != 0) ? 1 : 0);
 +
 +            /* c) EGLDisplay used vs current */
 +            EGLDisplay dpyUsed = resources.first;
 +            EGLDisplay dpyCurrent = eglGetCurrentDisplay();
-+            std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] dpyUsed=%p dpyCurrent=%p same=%d\n",
++            std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] dpyUsed=%p dpyCurrent=%p match=%d\n",
 +                (void*)dpyUsed, (void*)dpyCurrent, (dpyUsed == dpyCurrent) ? 1 : 0);
 +            std::fflush(stderr);
 +
@@ -144,7 +147,7 @@
 +                GLuint tmp = 0;
 +                pGlGenTextures(1, &tmp);
 +                pGlBindTexture(GL_TEXTURE_2D, tmp);
-+                if (pGlGetError) { (void)pGlGetError(); } /* clear */
++                for (int di = 0; di < 16 && pGlGetError && pGlGetError() != 0; ++di) { /* drain */ }
 +                extensions.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
 +                GLenum err2D = pGlGetError ? pGlGetError() : 0;
 +                std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] ctrl TEXTURE_2D tmp=%u glErrAfter=0x%x (%u)\n",
@@ -160,7 +163,7 @@
 +                GLuint tmp = 0;
 +                pGlGenTextures(1, &tmp);
 +                pGlBindTexture(GL_TEXTURE_EXTERNAL_OES, tmp);
-+                if (pGlGetError) { (void)pGlGetError(); } /* clear */
++                for (int di = 0; di < 16 && pGlGetError && pGlGetError() != 0; ++di) { /* drain */ }
 +                extensions.glEGLImageTargetTexture2DOES(GL_TEXTURE_EXTERNAL_OES, image);
 +                GLenum errExt = pGlGetError ? pGlGetError() : 0;
 +                std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] ctrl TEXTURE_EXTERNAL_OES tmp=%u glErrAfter=0x%x (%u)\n",
@@ -178,13 +181,13 @@
 +            if (pGlActiveTexture) {
 +                pGlActiveTexture((GLenum)activeTex);
 +            }
-+            for (int di = 0; di < 8 && pGlGetError && pGlGetError() != 0; ++di) { /* drain */ }
++            for (int di = 0; di < 16 && pGlGetError && pGlGetError() != 0; ++di) { /* drain */ }
 +            std::fprintf(stderr, "[MIR-UT-DIAG-NESTED2] restored bindings; original bind follows\n");
 +            std::fflush(stderr);
 +        }
 +
 +        /* original bind (unchanged) */
-+        if (pGlGetError) { (void)pGlGetError(); } /* clear */
++        for (int di = 0; di < 16 && pGlGetError && pGlGetError() != 0; ++di) { /* drain */ }
          extensions.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
 +        GLenum glErrAfter = pGlGetError ? pGlGetError() : 0;
 +        if (do_log)
