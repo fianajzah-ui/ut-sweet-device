@@ -1,0 +1,330 @@
+--- a/src/server/graphics/nested/buffer.cpp
++++ b/src/server/graphics/nested/buffer.cpp
+@@ -32,6 +32,15 @@
+ #include <string.h>
+ #include <boost/throw_exception.hpp>
+ #include <stdexcept>
++#include <atomic>
++#include <cstdio>
++#include <cstring>
++#include <dlfcn.h>
++#include <sys/stat.h>
++#include <EGL/egl.h>
++#include <EGL/eglext.h>
++#include <GLES2/gl2.h>
++#include <GLES2/gl2ext.h>
+ 
+ namespace mg = mir::graphics;
+ namespace mgn = mir::graphics::nested;
+@@ -74,22 +83,307 @@
+             eglGetCurrentContext()
+         };
+ 
++        static std::atomic<int> diag_count{0};
++        int const n = ++diag_count;
++        bool const do_log = (n <= 2);
++
++        using GlGetErrorFn = GLenum (*)(void);
++        using GlGetIntegervFn = void (*)(GLenum, GLint*);
++        using GlGenTexturesFn = void (*)(GLsizei, GLuint*);
++        using GlBindTextureFn = void (*)(GLenum, GLuint);
++        using GlDeleteTexturesFn = void (*)(GLsizei, GLuint const*);
++        using GlActiveTextureFn = void (*)(GLenum);
++        using GlGetStringFn = GLubyte const* (*)(GLenum);
++        using GlGetStringiFn = GLubyte const* (*)(GLenum, GLuint);
++        static auto pGlGetError = (GlGetErrorFn)dlsym(RTLD_DEFAULT, "glGetError");
++        static auto pGlGetIntegerv = (GlGetIntegervFn)dlsym(RTLD_DEFAULT, "glGetIntegerv");
++        static auto pGlGenTextures = (GlGenTexturesFn)dlsym(RTLD_DEFAULT, "glGenTextures");
++        static auto pGlBindTexture = (GlBindTextureFn)dlsym(RTLD_DEFAULT, "glBindTexture");
++        static auto pGlDeleteTextures = (GlDeleteTexturesFn)dlsym(RTLD_DEFAULT, "glDeleteTextures");
++        static auto pGlActiveTexture = (GlActiveTextureFn)dlsym(RTLD_DEFAULT, "glActiveTexture");
++        static auto pGlGetString = (GlGetStringFn)dlsym(RTLD_DEFAULT, "glGetString");
++        static auto pGlGetStringi = (GlGetStringiFn)dlsym(RTLD_DEFAULT, "glGetStringi");
++#ifndef GL_TEXTURE_EXTERNAL_OES
++#define GL_TEXTURE_EXTERNAL_OES 0x8D65
++#endif
++#ifndef GL_TEXTURE_BINDING_EXTERNAL_OES
++#define GL_TEXTURE_BINDING_EXTERNAL_OES 0x8D67
++#endif
++#ifndef EGL_IMAGE_PRESERVED
++#define EGL_IMAGE_PRESERVED 0x30D2
++#endif
++#ifndef EGL_LINUX_DRM_FOURCC_EXT
++#define EGL_LINUX_DRM_FOURCC_EXT 0x3271
++#endif
++#ifndef EGL_DMA_BUF_PLANE0_FD_EXT
++#define EGL_DMA_BUF_PLANE0_FD_EXT 0x3272
++#endif
++#ifndef EGL_DMA_BUF_PLANE0_OFFSET_EXT
++#define EGL_DMA_BUF_PLANE0_OFFSET_EXT 0x3273
++#endif
++#ifndef EGL_DMA_BUF_PLANE0_PITCH_EXT
++#define EGL_DMA_BUF_PLANE0_PITCH_EXT 0x3274
++#endif
++#ifndef EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT
++#define EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT 0x3443
++#endif
++#ifndef EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT
++#define EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT 0x3444
++#endif
++
+         EGLImageKHR image;
+         auto it = egl_image_map.find(resources);
+-        if (it == egl_image_map.end())
++        bool from_cache = (it != egl_image_map.end());
++        EGLenum hint_target = 0;
++        EGLClientBuffer hint_client_buffer = nullptr;
++        EGLint* hint_attribs = nullptr;
++        if (!from_cache)
+         {
+             auto hints = native_buffer->egl_image_creation_hints();
++            hint_target = std::get<0>(hints);
++            hint_client_buffer = std::get<1>(hints);
++            hint_attribs = std::get<2>(hints);
++
++            if (do_log)
++            {
++                std::fprintf(stderr, "[MIR-UT-DIAG-NESTED3] bind n=%d cache=no target=0x%x client_buffer=%p\n",
++                    n, (unsigned)hint_target, (void*)hint_client_buffer);
++                if (hint_attribs)
++                {
++                    for (int i = 0; i < 64; ++i)
++                    {
++                        EGLint k = hint_attribs[i];
++                        std::fprintf(stderr, "[MIR-UT-DIAG-NESTED3]   attrib[%d]=0x%x (%d)\n", i, (unsigned)k, (int)k);
++                        if (k == EGL_NONE) break;
++                        EGLint v = hint_attribs[i+1];
++                        std::fprintf(stderr, "[MIR-UT-DIAG-NESTED3]   attrib[%d]=0x%x (%d) (value)\n", i+1, (unsigned)v, (int)v);
++                        ++i;
++                        if (k == EGL_NONE) break;
++                    }
++                }
++                else
++                {
++                    std::fprintf(stderr, "[MIR-UT-DIAG-NESTED3]   attribs=(null)\n");
++                }
++                std::fflush(stderr);
++            }
++
+             image = extensions.eglCreateImageKHR(
+                     resources.first, EGL_NO_CONTEXT,
+-                    std::get<0>(hints), std::get<1>(hints), std::get<2>(hints));
++                    hint_target, hint_client_buffer, hint_attribs);
++            EGLint eglErrAfterCreate = eglGetError();
++
++            if (do_log)
++            {
++                std::fprintf(stderr, "[MIR-UT-DIAG-NESTED3] eglCreateImageKHR image=%p eglErr=0x%x (%d)\n",
++                    (void*)image, (unsigned)eglErrAfterCreate, (int)eglErrAfterCreate);
++                std::fflush(stderr);
++            }
++
+             egl_image_map[resources] = image;
+         }
+         else
+         {
+             image = it->second;
+-        }
+-
++            if (do_log)
++            {
++                std::fprintf(stderr, "[MIR-UT-DIAG-NESTED3] bind n=%d cache=yes image=%p\n", n, (void*)image);
++                std::fflush(stderr);
++            }
++        }
++
++        if (do_log)
++        {
++            /* save initial state */
++            for (int di = 0; di < 16 && pGlGetError && pGlGetError() != 0; ++di) { /* drain */ }
++            GLint activeTex = 0;
++            GLint bound2D = 0;
++            GLint boundExternal = 0;
++            if (pGlGetIntegerv) {
++                pGlGetIntegerv(GL_ACTIVE_TEXTURE, &activeTex);
++                pGlGetIntegerv(GL_TEXTURE_BINDING_2D, &bound2D);
++                pGlGetIntegerv(GL_TEXTURE_BINDING_EXTERNAL_OES, &boundExternal);
++            }
++            std::fprintf(stderr, "[MIR-UT-DIAG-NESTED3] state activeTex=0x%x bound2D=%d boundExternal=%d\n",
++                (unsigned)activeTex, (int)bound2D, (int)boundExternal);
++
++            /* parse attribs */
++            EGLint fd = -1;
++            EGLint width = 0;
++            EGLint height = 0;
++            EGLint pitch = 0;
++            EGLint fourcc = 0;
++            EGLint offset0 = 0;
++            bool has_preserved = false;
++            bool has_modifier = false;
++            EGLint* attrs = hint_attribs;
++            if (attrs)
++            {
++                for (int i = 0; i < 64; ++i)
++                {
++                    EGLint k = attrs[i];
++                    if (k == EGL_NONE) break;
++                    EGLint v = attrs[i+1];
++                    if (k == EGL_DMA_BUF_PLANE0_FD_EXT) fd = v;
++                    else if (k == EGL_WIDTH) width = v;
++                    else if (k == EGL_HEIGHT) height = v;
++                    else if (k == EGL_DMA_BUF_PLANE0_PITCH_EXT) pitch = v;
++                    else if (k == EGL_LINUX_DRM_FOURCC_EXT) fourcc = v;
++                    else if (k == EGL_DMA_BUF_PLANE0_OFFSET_EXT) offset0 = v;
++                    else if (k == EGL_IMAGE_PRESERVED) has_preserved = true;
++                    else if (k == EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT || k == EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT) has_modifier = true;
++                    ++i;
++                }
++            }
++            struct stat st;
++            long st_size = -1;
++            int stat_ok = -1;
++            if (fd >= 0) { stat_ok = fstat(fd, &st); if (stat_ok == 0) st_size = (long)st.st_size; }
++            long expected = (long)pitch * (long)height;
++            int size_ok = (st_size >= 0 && expected > 0 && st_size >= expected) ? 1 : 0;
++            std::fprintf(stderr, "[MIR-UT-DIAG-NESTED3] fd=%d stat_ok=%d st_size=%ld expected=%ld (pitch=%d*height=%d) size_ok=%d offset=%d fourcc=0x%x preserved=%d has_modifier=%d\n",
++                (int)fd, stat_ok, st_size, expected, (int)pitch, (int)height, size_ok, (int)offset0, (unsigned)fourcc, has_preserved?1:0, has_modifier?1:0);
++
++            /* GL version / extension check */
++            const char* ver = pGlGetString ? (const char*)pGlGetString(GL_VERSION) : "(null)";
++            int has_oes_egl_image = 0;
++            if (pGlGetStringi && pGlGetIntegerv)
++            {
++                GLint num = 0;
++                pGlGetIntegerv(0x821D /*GL_NUM_EXTENSIONS*/, &num);
++                for (GLint i = 0; i < num; ++i)
++                {
++                    const char* ext = (const char*)pGlGetStringi(GL_EXTENSIONS, (GLuint)i);
++                    if (ext && std::strcmp(ext, "GL_OES_EGL_image") == 0) { has_oes_egl_image = 1; break; }
++                }
++            }
++            else if (pGlGetString)
++            {
++                const char* exts = (const char*)pGlGetString(GL_EXTENSIONS);
++                if (exts && std::strstr(exts, "GL_OES_EGL_image")) has_oes_egl_image = 1;
++            }
++            std::fprintf(stderr, "[MIR-UT-DIAG-NESTED3] GL_VERSION=%s has_oes_egl_image=%d\n", ver ? ver : "(null)", has_oes_egl_image);
++            std::fflush(stderr);
++
++            /* helper lambdas as local logic via macros not needed; inline */
++            auto run_variant = [&](const char* name, EGLint* vattrs) {
++                if (!pGlGenTextures || !pGlBindTexture || !pGlDeleteTextures) return;
++                EGLImageKHR img2 = extensions.eglCreateImageKHR(resources.first, EGL_NO_CONTEXT, hint_target, hint_client_buffer, vattrs);
++                EGLint eglErrCreate = eglGetError();
++                if (!img2)
++                {
++                    std::fprintf(stderr, "[MIR-UT-DIAG-NESTED3] %s create image=(nil) eglErr=0x%x (%d) -> skip bind\n",
++                        name, (unsigned)eglErrCreate, (int)eglErrCreate);
++                    std::fflush(stderr);
++                    return;
++                }
++                GLuint tmp = 0;
++                pGlGenTextures(1, &tmp);
++                pGlBindTexture(GL_TEXTURE_2D, tmp);
++                for (int di = 0; di < 16 && pGlGetError && pGlGetError() != 0; ++di) { /* drain */ }
++                extensions.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, img2);
++                GLenum glErr = pGlGetError ? pGlGetError() : 0;
++                std::fprintf(stderr, "[MIR-UT-DIAG-NESTED3] %s image=%p eglErrCreate=0x%x glErrAfterBind=0x%x (%u)\n",
++                    name, (void*)img2, (unsigned)eglErrCreate, (unsigned)glErr, (unsigned)glErr);
++                pGlBindTexture(GL_TEXTURE_2D, 0);
++                pGlDeleteTextures(1, &tmp);
++                extensions.eglDestroyImageKHR(resources.first, img2);
++                std::fflush(stderr);
++            };
++
++            if (hint_attribs)
++            {
++                /* V0 control: original attribs */
++                run_variant("V0 original", hint_attribs);
++
++                /* build base list without preserved and without modifier (for variants) */
++                EGLint base[64]; int bi = 0;
++                for (int i = 0; i < 64 && bi < 60; ++i)
++                {
++                    EGLint k = hint_attribs[i];
++                    if (k == EGL_NONE) break;
++                    EGLint v = hint_attribs[i+1];
++                    base[bi++] = k; base[bi++] = v;
++                    ++i;
++                }
++                base[bi] = EGL_NONE;
++
++                /* V1: without EGL_IMAGE_PRESERVED */
++                EGLint v1[64]; int j = 0;
++                for (int i = 0; i < bi && j < 62; )
++                {
++                    EGLint k = base[i]; EGLint v = base[i+1];
++                    if (k == EGL_IMAGE_PRESERVED) { i += 2; continue; }
++                    v1[j++] = k; v1[j++] = v; i += 2;
++                }
++                v1[j] = EGL_NONE;
++                run_variant("V1 no_preserved", v1);
++
++                /* V2: add LINEAR modifier explicit (and keep preserved as in original base) */
++                EGLint v2[64]; int j2 = 0;
++                for (int i = 0; i < bi && j2 < 58; ) { v2[j2++] = base[i]; v2[j2++] = base[i+1]; i += 2; }
++                bool has_mod_lo = false, has_mod_hi = false;
++                for (int i = 0; i < j2; i += 2) { if (v2[i] == EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT) has_mod_lo = true; if (v2[i] == EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT) has_mod_hi = true; }
++                if (!has_mod_lo && j2 < 62) { v2[j2++] = EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT; v2[j2++] = 0; }
++                if (!has_mod_hi && j2 < 62) { v2[j2++] = EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT; v2[j2++] = 0; }
++                v2[j2] = EGL_NONE;
++                run_variant("V2 linear_modifier", v2);
++
++                /* V3: fourcc -> AR24 (0x34325241) */
++                EGLint v3[64]; int j3 = 0;
++                for (int i = 0; i < bi && j3 < 62; )
++                {
++                    EGLint k = base[i]; EGLint v = base[i+1];
++                    if (k == EGL_LINUX_DRM_FOURCC_EXT) v = 0x34325241;
++                    v3[j3++] = k; v3[j3++] = v; i += 2;
++                }
++                v3[j3] = EGL_NONE;
++                run_variant("V3 fourcc_AR24", v3);
++
++                /* V4: no preserved + linear modifier */
++                EGLint v4[64]; int j4 = 0;
++                for (int i = 0; i < bi && j4 < 58; )
++                {
++                    EGLint k = base[i]; EGLint v = base[i+1];
++                    if (k == EGL_IMAGE_PRESERVED) { i += 2; continue; }
++                    v4[j4++] = k; v4[j4++] = v; i += 2;
++                }
++                bool has_mod_lo4 = false, has_mod_hi4 = false;
++                for (int i = 0; i < j4; i += 2) { if (v4[i] == EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT) has_mod_lo4 = true; if (v4[i] == EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT) has_mod_hi4 = true; }
++                if (!has_mod_lo4 && j4 < 62) { v4[j4++] = EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT; v4[j4++] = 0; }
++                if (!has_mod_hi4 && j4 < 62) { v4[j4++] = EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT; v4[j4++] = 0; }
++                v4[j4] = EGL_NONE;
++                run_variant("V4 no_preserved+linear_modifier", v4);
++            }
++            else
++            {
++                std::fprintf(stderr, "[MIR-UT-DIAG-NESTED3] no attribs; skip variants\n");
++                std::fflush(stderr);
++            }
++
++            /* restore state */
++            if (pGlBindTexture) {
++                pGlBindTexture(GL_TEXTURE_2D, (GLuint)bound2D);
++                pGlBindTexture(GL_TEXTURE_EXTERNAL_OES, (GLuint)boundExternal);
++            }
++            if (pGlActiveTexture) {
++                pGlActiveTexture((GLenum)activeTex);
++            }
++            for (int di = 0; di < 16 && pGlGetError && pGlGetError() != 0; ++di) { /* drain */ }
++            std::fprintf(stderr, "[MIR-UT-DIAG-NESTED3] restored; original bind follows\n");
++            std::fflush(stderr);
++        }
++
++        /* original bind (unchanged) */
++        for (int di = 0; di < 16 && pGlGetError && pGlGetError() != 0; ++di) { /* drain */ }
+         extensions.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
++        GLenum glErrAfter = pGlGetError ? pGlGetError() : 0;
++        if (do_log)
++        {
++            std::fprintf(stderr, "[MIR-UT-DIAG-NESTED3] after original glEGLImageTargetTexture2DOES glErr=0x%x (%u) image=%p\n",
++                (unsigned)glErrAfter, (unsigned)glErrAfter, (void*)image);
++            std::fflush(stderr);
++        }
+     }
+ 
+     void gl_bind_to_texture() override
