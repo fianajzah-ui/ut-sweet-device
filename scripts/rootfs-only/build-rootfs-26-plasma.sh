@@ -178,7 +178,7 @@ if [[ -d "$FW/modem_pr" ]]; then "${SUDO[@]}" cp -a "$FW/modem_pr" "$ROOTFS/lib/
 "${SUDO[@]}" chroot "$ROOTFS" /bin/bash -c '
 set -eux
 if ! id -u phablet >/dev/null 2>&1; then
-    useradd --gecos "phablet" --uid 32011 --create-home phablet
+    useradd --comment "phablet" --uid 32011 --create-home phablet
 fi
 for g in sudo video render input audio plugdev netdev; do
     getent group "$g" >/dev/null || groupadd "$g"
