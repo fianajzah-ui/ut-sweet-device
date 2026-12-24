@@ -91,14 +91,16 @@ jobs:
           echo "=== rootfs manifest ==="
           cat "$OUT/rootfs-manifest.json"
           echo "=== size ==="
-          python3 - <<'PY'
-          import json, os
-          m=json.load(open(os.environ['OUT']+'/rootfs-manifest.json'))
-          print('payload_bytes=', m['payload_bytes'])
-          print('image_bytes=', m['image_bytes'])
-          print('image_size_mb=', m['image_size_mb'])
-          print('free_bytes_estimate=', m['image_bytes'] - m['payload_bytes'])
-          print('free_mb_estimate=', (m['image_bytes'] - m['payload_bytes'])//1024//1024)
+          python3 - "$OUT/rootfs-manifest.json" <<'PY'
+          import json, sys
+          m=json.load(open(sys.argv[1]))
+          payload=m['image']['payload_bytes_before_image']
+          image=m['image']['size_bytes']
+          print('payload_bytes=', payload)
+          print('image_bytes=', image)
+          print('image_size_mb=', m['image']['requested_size_mb'])
+          print('free_bytes_estimate=', image - payload)
+          print('free_mb_estimate=', (image - payload)//1024//1024)
           PY
           echo "=== e2fsck ==="
           tail -n 20 "$OUT/e2fsck.log"
