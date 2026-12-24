@@ -1,0 +1,125 @@
+name: build UT rootfs only sweet 26.04 Plasma Mobile (no kernel rebuild)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  rootfs-only-plasma:
+    name: Ubuntu 26.04 ARM64 sweet Plasma Mobile rootfs + scratch UTROOT ext4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    env:
+      KERNEL_ARTIFACT_NAME: ut-sweet-kernel-v7.2-46266355573
+      KERNEL_WORKFLOW_RUN_ID: "46266355573"
+      KERNEL_ARTIFACT_ID: "15313048331"
+      KERNEL_RELEASE: 7.1.0-sm7150+
+      KERNEL_MODULE_COUNT: "893"
+      KERNEL_COMMIT: fd78d17954a86ea6ceb0c535e618ea129e09f8dd
+      CONFIG_SHA256: c260b3af022f0a6e851bb6706574a82d4eaf482fec3b9277b4d91ca91c2f2527
+      IMAGE_SIZE_MB: "12288"
+      UBUNTU_BASE: resolute
+
+    steps:
+      - name: Checkout device repository only
+        uses: actions/checkout@v4
+
+      - name: Verify rootfs-only isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test "$(dpkg --print-architecture)" = amd64
+          # No kernel work, initramfs/boot rebuild, flashing, mounts, device nodes, or block-device writes in this workflow.
+          ! grep -nE '(^|[[:space:]])(make|modules_install|mknod|fastboot|edl|lpd)([[:space:]]|$)' <(grep -vE '^[[:space:]]*#' scripts/rootfs-only/build-rootfs-26-plasma.sh)
+          ! grep -nE 'mke2fs[[:space:]][^#]*(/dev/|/dev$)|mkfs|of=/dev/' <(grep -vE '^[[:space:]]*#' scripts/rootfs-only/build-rootfs-26-plasma.sh)
+
+      - name: Install host-only AMD64 tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            mmdebstrap qemu-user-static binfmt-support e2fsprogs uidmap arch-test \
+            curl ca-certificates gpgv tar coreutils findutils diffutils binutils \
+            debootstrap
+          command -v mmdebstrap
+          command -v qemu-aarch64-static
+          command -v mke2fs
+          command -v e2fsck
+          # Ensure debootstrap knows the resolute suite (Ubuntu 26.04). Fallback symlink if missing.
+          if [ ! -e /usr/share/debootstrap/scripts/resolute ]; then
+            echo "resolute debootstrap script missing; creating symlink to gutsy"
+            sudo ln -s gutsy /usr/share/debootstrap/scripts/resolute
+          fi
+          ls -la /usr/share/debootstrap/scripts/resolute
+
+      - name: Download existing immutable KernelArtifactBundle (no rebuild)
+        uses: actions/download-artifact@v4
+        with:
+          repository: fianajzah-ui/ut-sweet-device
+          run-id: ${{ env.KERNEL_WORKFLOW_RUN_ID }}
+          name: ${{ env.KERNEL_ARTIFACT_NAME }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/kernel-artifact
+
+      - name: Build isolated Plasma Mobile rootfs and scratch ext4 UTROOT image (resolute)
+        shell: bash
+        env:
+          KERNEL_ARTIFACT_DIR: ${{ runner.temp }}/kernel-artifact
+          OUT_DIR: ${{ github.workspace }}/rootfs-output
+        run: |
+          set -euo pipefail
+          chmod +x scripts/rootfs-only/build-rootfs-26-plasma.sh scripts/fetch-firmware.sh
+          scripts/rootfs-only/build-rootfs-26-plasma.sh
+
+      - name: Post-build verification summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="${GITHUB_WORKSPACE}/rootfs-output"
+          IMG="$OUT/ut-sweet-sweet-utroot.ext4"
+          test -f "$IMG"
+          echo "=== image ==="
+          ls -lh "$IMG"
+          echo "=== sha256 ==="
+          sha256sum "$IMG"
+          echo "=== rootfs manifest ==="
+          cat "$OUT/rootfs-manifest.json"
+          echo "=== size ==="
+          python3 - <<'PY'
+          import json, os
+          m=json.load(open(os.environ['OUT']+'/rootfs-manifest.json'))
+          print('payload_bytes=', m['payload_bytes'])
+          print('image_bytes=', m['image_bytes'])
+          print('image_size_mb=', m['image_size_mb'])
+          print('free_bytes_estimate=', m['image_bytes'] - m['payload_bytes'])
+          print('free_mb_estimate=', (m['image_bytes'] - m['payload_bytes'])//1024//1024)
+          PY
+          echo "=== e2fsck ==="
+          tail -n 20 "$OUT/e2fsck.log"
+          echo "=== package checks ==="
+          for p in plasma-mobile kwin-wayland greetd modemmanager plasma-dialer spacebar plasma-phonebook maliit-keyboard; do grep -qx "$p" "$OUT/rootfs-packages.txt" && echo "OK $p"; done
+          echo "=== forbidden packages (must be absent) ==="
+          for bad in lomiri mir-android-platform-server ofono telepathy-ofono; do if grep -qx "$bad" "$OUT/rootfs-packages.txt"; then echo "BAD PRESENT $bad"; exit 1; else echo "ABSENT $bad"; fi; done
+
+      - name: Upload rootfs-only artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ut-sweet-rootfs-only-26.04-plasma-${{ github.run_id }}
+          path: rootfs-output
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload e2fsck diagnostic
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ut-rootfs-e2fsck-diagnostic-26.04-plasma-${{ github.run_id }}
+          path: rootfs-output/e2fsck.log
+          if-no-files-found: warn
+          retention-days: 30
