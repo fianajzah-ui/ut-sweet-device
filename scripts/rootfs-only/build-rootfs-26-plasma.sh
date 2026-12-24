@@ -186,12 +186,12 @@ done
 usermod -aG sudo,video,render,input,audio,plugdev,netdev phablet
 printf "phablet:1234\n" | chpasswd
 '
-echo "sweet" > "$ROOTFS/etc/hostname"
+printf 'sweet\n' | "${SUDO[@]}" tee "$ROOTFS/etc/hostname" >/dev/null
 
 # sudo tanpa password untuk phablet (paket sudo terpasang; validasi visudo -c -f).
-mkdir -p "$ROOTFS/etc/sudoers.d"
-printf 'phablet ALL=(ALL) NOPASSWD: ALL\n' > "$ROOTFS/etc/sudoers.d/phablet"
-chmod 0440 "$ROOTFS/etc/sudoers.d/phablet"
+"${SUDO[@]}" mkdir -p "$ROOTFS/etc/sudoers.d"
+printf 'phablet ALL=(ALL) NOPASSWD: ALL\n' | "${SUDO[@]}" tee "$ROOTFS/etc/sudoers.d/phablet" >/dev/null
+"${SUDO[@]}" chmod 0440 "$ROOTFS/etc/sudoers.d/phablet"
 VISUDO_BIN=""
 for cand in /usr/sbin/visudo /usr/sbin/visudo.ws /usr/bin/visudo /usr/bin/visudo.ws; do
     if [[ -x "$ROOTFS$cand" ]]; then VISUDO_BIN="$cand"; break; fi
@@ -200,23 +200,24 @@ done
 "${SUDO[@]}" chroot "$ROOTFS" "$VISUDO_BIN" -c -f /etc/sudoers.d/phablet
 
 # kscreenlockerrc untuk user phablet: autolock mati.
-mkdir -p "$ROOTFS/home/phablet/.config"
-cat > "$ROOTFS/home/phablet/.config/kscreenlockerrc" <<'EOF'
+"${SUDO[@]}" mkdir -p "$ROOTFS/home/phablet/.config"
+"${SUDO[@]}" tee "$ROOTFS/home/phablet/.config/kscreenlockerrc" >/dev/null <<'EOF'
 [Daemon]
 Autolock=false
 LockOnResume=false
 EOF
+"${SUDO[@]}" chown 32011:32011 "$ROOTFS/home/phablet/.config" "$ROOTFS/home/phablet/.config/kscreenlockerrc"
 
 # SSH: password login untuk user phablet diizinkan (tes awal).
-if grep -q '^#PasswordAuthentication' "$ROOTFS/etc/ssh/sshd_config"; then
-    sed -i 's/^#PasswordAuthentication.*/PasswordAuthentication yes/' "$ROOTFS/etc/ssh/sshd_config"
+if "${SUDO[@]}" grep -q '^#PasswordAuthentication' "$ROOTFS/etc/ssh/sshd_config"; then
+    "${SUDO[@]}" sed -i 's/^#PasswordAuthentication.*/PasswordAuthentication yes/' "$ROOTFS/etc/ssh/sshd_config"
 fi
-if ! grep -qE '^[[:space:]]*PasswordAuthentication[[:space:]]+yes' "$ROOTFS/etc/ssh/sshd_config"; then
-    printf '\nPasswordAuthentication yes\n' >> "$ROOTFS/etc/ssh/sshd_config"
+if ! "${SUDO[@]}" grep -qE '^[[:space:]]*PasswordAuthentication[[:space:]]+yes' "$ROOTFS/etc/ssh/sshd_config"; then
+    printf '\nPasswordAuthentication yes\n' | "${SUDO[@]}" tee -a "$ROOTFS/etc/ssh/sshd_config" >/dev/null
 fi
 
 # 2) tambahkan [initial_session] ke /etc/greetd/config.toml (sudah terpasang oleh paket greetd)
-printf '\n[initial_session]\ncommand = "plasma-dbus-run-session-if-needed startplasmamobile"\nuser = "phablet"\n' >> "$ROOTFS/etc/greetd/config.toml"
+printf '\n[initial_session]\ncommand = "plasma-dbus-run-session-if-needed startplasmamobile"\nuser = "phablet"\n' | "${SUDO[@]}" tee -a "$ROOTFS/etc/greetd/config.toml" >/dev/null
 
 # Completeness checks: no runtime/boot claim.
 test -e "$ROOTFS/sbin/init"
