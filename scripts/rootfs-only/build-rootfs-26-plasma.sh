@@ -183,7 +183,7 @@ fi
 for g in sudo video render input audio plugdev netdev; do
     getent group "$g" >/dev/null || groupadd "$g"
 done
-usermod -aG sudo video render input audio plugdev netdev phablet
+usermod -aG sudo,video,render,input,audio,plugdev,netdev phablet
 printf "phablet:1234\n" | chpasswd
 '
 echo "sweet" > "$ROOTFS/etc/hostname"
