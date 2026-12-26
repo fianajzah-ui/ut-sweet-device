@@ -225,6 +225,14 @@ fi
 # 2) tambahkan [initial_session] ke /etc/greetd/config.toml (sudah terpasang oleh paket greetd)
 printf '\n[initial_session]\ncommand = "plasma-dbus-run-session-if-needed startplasmamobile"\nuser = "phablet"\n' | "${SUDO[@]}" tee -a "$ROOTFS/etc/greetd/config.toml" >/dev/null
 
+# Enable greetd (GUI autologin) dan jadikan graphical.target sebagai default.
+"${SUDO[@]}" mkdir -p "$ROOTFS/etc/systemd/system/graphical.target.wants" "$ROOTFS/etc/systemd/system"
+if [[ -e "$ROOTFS/usr/lib/systemd/system/greetd.service" || -e "$ROOTFS/lib/systemd/system/greetd.service" ]]; then
+    "${SUDO[@]}" ln -sf /usr/lib/systemd/system/greetd.service "$ROOTFS/etc/systemd/system/display-manager.service"
+    "${SUDO[@]}" ln -sf /usr/lib/systemd/system/greetd.service "$ROOTFS/etc/systemd/system/graphical.target.wants/greetd.service"
+fi
+"${SUDO[@]}" ln -sf /usr/lib/systemd/system/graphical.target "$ROOTFS/etc/systemd/system/default.target"
+
 # Completeness checks: no runtime/boot claim.
 test -e "$ROOTFS/sbin/init"
 test -e "$ROOTFS/usr/lib/systemd/systemd"
