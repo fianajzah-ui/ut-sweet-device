@@ -208,12 +208,18 @@ LockOnResume=false
 EOF
 "${SUDO[@]}" chown 32011:32011 "$ROOTFS/home/phablet/.config" "$ROOTFS/home/phablet/.config/kscreenlockerrc"
 
-# SSH: password login untuk user phablet diizinkan (tes awal).
+# SSH: password login untuk user phablet diizinkan (tes awal) + enable service.
 if "${SUDO[@]}" grep -q '^#PasswordAuthentication' "$ROOTFS/etc/ssh/sshd_config"; then
     "${SUDO[@]}" sed -i 's/^#PasswordAuthentication.*/PasswordAuthentication yes/' "$ROOTFS/etc/ssh/sshd_config"
 fi
 if ! "${SUDO[@]}" grep -qE '^[[:space:]]*PasswordAuthentication[[:space:]]+yes' "$ROOTFS/etc/ssh/sshd_config"; then
     printf '\nPasswordAuthentication yes\n' | "${SUDO[@]}" tee -a "$ROOTFS/etc/ssh/sshd_config" >/dev/null
+fi
+"${SUDO[@]}" mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants"
+if [[ -e "$ROOTFS/usr/lib/systemd/system/ssh.service" || -e "$ROOTFS/lib/systemd/system/ssh.service" ]]; then
+    "${SUDO[@]}" ln -sf /usr/lib/systemd/system/ssh.service "$ROOTFS/etc/systemd/system/multi-user.target.wants/ssh.service"
+elif [[ -e "$ROOTFS/usr/lib/systemd/system/sshd.service" || -e "$ROOTFS/lib/systemd/system/sshd.service" ]]; then
+    "${SUDO[@]}" ln -sf /usr/lib/systemd/system/sshd.service "$ROOTFS/etc/systemd/system/multi-user.target.wants/sshd.service"
 fi
 
 # 2) tambahkan [initial_session] ke /etc/greetd/config.toml (sudah terpasang oleh paket greetd)
