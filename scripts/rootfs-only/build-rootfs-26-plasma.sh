@@ -116,11 +116,11 @@ trap cleanup EXIT
 PACKAGES=(
     plasma-mobile kwin-wayland greetd modemmanager plasma-dialer spacebar plasma-phonebook
     network-manager pipewire wireplumber pipewire-alsa iio-sensor-proxy powerdevil
-    systemd udev
+    systemd udev apt
     upower geoclue-2.0 feedbackd bluez wpasupplicant alsa-ucm-conf
     angelfish koko elisa qmlkonsole kalk kclock kasts alligator kaidan kweather plasma-camera
     linux-firmware-qualcomm-wireless linux-firmware-qualcomm-graphics
-    maliit-keyboard pipewire-pulse libgl1-mesa-dri mesa-vulkan-drivers
+    plasma-keyboard pipewire-pulse libgl1-mesa-dri mesa-vulkan-drivers
     plasma-nm bluedevil openssh-server sudo xwayland nano
 )
 
@@ -228,7 +228,7 @@ test -e "$ROOTFS/lib/ld-linux-aarch64.so.1"
 readelf -h "$ROOTFS/usr/lib/systemd/systemd" | grep -q 'Machine:.*AArch64'
 DPKG=(dpkg-query --admindir="$ROOTFS/var/lib/dpkg" --no-pager)
 "${DPKG[@]}" -W -f='${Package}\n' | sort > "$OUT_DIR/rootfs-packages.txt"
-for package in systemd udev plasma-mobile kwin-wayland greetd modemmanager plasma-dialer spacebar plasma-phonebook network-manager pipewire wireplumber pipewire-alsa iio-sensor-proxy powerdevil upower geoclue-2.0 feedbackd bluez wpasupplicant alsa-ucm-conf maliit-keyboard pipewire-pulse libgl1-mesa-dri mesa-vulkan-drivers plasma-nm bluedevil openssh-server sudo xwayland nano angelfish koko elisa qmlkonsole kalk kclock kasts alligator kaidan kweather plasma-camera linux-firmware-qualcomm-wireless linux-firmware-qualcomm-graphics; do
+for package in systemd udev apt plasma-mobile kwin-wayland greetd modemmanager plasma-dialer spacebar plasma-phonebook network-manager pipewire wireplumber pipewire-alsa iio-sensor-proxy powerdevil upower geoclue-2.0 feedbackd bluez wpasupplicant alsa-ucm-conf plasma-keyboard pipewire-pulse libgl1-mesa-dri mesa-vulkan-drivers plasma-nm bluedevil openssh-server sudo xwayland nano angelfish koko elisa qmlkonsole kalk kclock kasts alligator kaidan kweather plasma-camera linux-firmware-qualcomm-wireless linux-firmware-qualcomm-graphics; do
     grep -qx "$package" "$OUT_DIR/rootfs-packages.txt"
 done
 cp "$ART/manifest.json" "$OUT_DIR/kernel-artifact-manifest.json"
