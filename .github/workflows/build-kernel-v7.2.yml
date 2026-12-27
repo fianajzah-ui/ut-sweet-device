@@ -161,12 +161,12 @@ jobs:
                       "validated": validated.get(key),
                       "after_build": after.get(key),
                   }
-def _allowed(k):
-    if k in allowed:
-        return True
-    # Audio stack may be normalized by Kconfig (y<->m) depending on deps.
-    return k.startswith("CONFIG_SND_SOC_") or k.startswith("CONFIG_SOUNDWIRE") or k == "CONFIG_REGMAP_SOUNDWIRE"
-unexpected = {k: v for k, v in diffs.items() if not _allowed(k)}
+          def _allowed(k):
+              if k in allowed:
+                  return True
+              # Audio stack may be normalized by Kconfig (y<->m) depending on deps.
+              return k.startswith("CONFIG_SND_SOC_") or k.startswith("CONFIG_SOUNDWIRE") or k == "CONFIG_REGMAP_SOUNDWIRE"
+          unexpected = {k: v for k, v in diffs.items() if not _allowed(k)}
           print(json.dumps({
               "compiler_metadata_changes": diffs,
               "unexpected_changes": unexpected,
