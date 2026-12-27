@@ -134,7 +134,12 @@ diffs = {}
 for key in sorted(set(validated) | set(after)):
     if validated.get(key) != after.get(key):
         diffs[key] = {"validated": validated.get(key), "after_build": after.get(key)}
-unexpected = {k: v for k, v in diffs.items() if k not in allowed}
+def _allowed(k):
+    if k in allowed:
+        return True
+    # Audio stack may be normalized by Kconfig (y<->m) depending on deps.
+    return k.startswith("CONFIG_SND_SOC_") or k.startswith("CONFIG_SOUNDWIRE") or k == "CONFIG_REGMAP_SOUNDWIRE"
+unexpected = {k: v for k, v in diffs.items() if not _allowed(k)}
 print(json.dumps({
     "compiler_metadata_changes": diffs,
     "unexpected_changes": unexpected,

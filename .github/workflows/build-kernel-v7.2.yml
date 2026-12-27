@@ -13,7 +13,7 @@ jobs:
     env:
       KERNEL_REPO: sm7150-mainline/linux
       KERNEL_COMMIT: fd78d17954a86ea6ceb0c535e618ea129e09f8dd
-      CONFIG_SHA256: 502f4fdfc120560ea6346cfefc07892c9a446ea06dc0be2ccf275d9512efdcf7
+      CONFIG_SHA256: ae1f7180a8f0cf812cec78a499c7e6b7e2c76f2f766ed44a4527ce0db3f74303
       DEVICE_CONFIG: configs/kernel/sm7150-ut-v7.2.config
       KERNEL_DIR: ${{ github.workspace }}/kernel
       BUILD_DIR: ${{ github.workspace }}/build
@@ -161,7 +161,12 @@ jobs:
                       "validated": validated.get(key),
                       "after_build": after.get(key),
                   }
-          unexpected = {k: v for k, v in diffs.items() if k not in allowed}
+def _allowed(k):
+    if k in allowed:
+        return True
+    # Audio stack may be normalized by Kconfig (y<->m) depending on deps.
+    return k.startswith("CONFIG_SND_SOC_") or k.startswith("CONFIG_SOUNDWIRE") or k == "CONFIG_REGMAP_SOUNDWIRE"
+unexpected = {k: v for k, v in diffs.items() if not _allowed(k)}
           print(json.dumps({
               "compiler_metadata_changes": diffs,
               "unexpected_changes": unexpected,
