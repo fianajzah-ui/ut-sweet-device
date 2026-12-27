@@ -20,6 +20,7 @@ ROOTFS_PACKAGES=(
     lomiri-system-settings
     hfd-service
     libqt5feedback5-hfd
+    libtls-padding0
     gpsd
     nfcd
     sensorfw-qt5
@@ -29,7 +30,9 @@ ROOTFS_PACKAGES=(
     busybox-static
     e2fsprogs
     linux-firmware
+    alsa-utils
     alsa-ucm-conf
+    systemd-timesyncd
     upower
     wireless-tools
     wpasupplicant
@@ -134,14 +137,14 @@ echo "== Firmware sweet =="
 "$ROOT_DIR/scripts/fetch-firmware.sh"
 
 # Jalur ini harus sama persis dengan firmware-name di DTS sweet v7.2:
-#   qcom/sm7150/sweet/{adsp,cdsp,ipa_fws,modem,venus,wlanmdsp}...
+#   qcom/sm7150/xiaomi/sweet/{adsp,cdsp,ipa_fws,modem,venus,wlanmdsp}...
 FWDIR="$ROOTFS_DIR/lib/firmware/$FIRMWARE_INSTALL_DIR"
 "${SUDO[@]}" find "$FIRMWARE_DIR" -maxdepth 1 -type f \( -name '*.mbn' -o -name '*.jsn' \) \
     -exec cp -a {} "$FWDIR/" \;
 [ -d "$FIRMWARE_DIR/modem_pr" ] && "${SUDO[@]}" cp -a "$FIRMWARE_DIR/modem_pr" "$FWDIR/"
 
-# ZAP shader GPU: DTS memakai qcom/sm7150/sweet/a615_zap.mbn. Referensi
-# postmarketOS juga memasang salinan legacy di qcom/a615_zap.mbn.
+# ZAP shader GPU: DTS memakai qcom/sm7150/xiaomi/sweet/a615_zap.mbn.
+# Referensi postmarketOS juga memasang salinan legacy di qcom/a615_zap.mbn.
 "${SUDO[@]}" cp -a "$GPUFW_DIR/a615_zap.mbn" "$FWDIR/a615_zap.mbn"
 "${SUDO[@]}" cp -a "$GPUFW_DIR/a615_zap.mbn" \
     "$ROOTFS_DIR/lib/firmware/$GPUQCOM_FW_DIR/a615_zap.mbn"
@@ -178,16 +181,27 @@ else
     "${SUDO[@]}" make -C "$KERNEL_DIR" O="$BUILD_DIR" ARCH=arm64 \
         LLVM="$LLVM_VALUE" LLVM_IAS=1 LLVM_AR="$LLVM_AR_BIN" \
         INSTALL_MOD_PATH="$ROOTFS_DIR" DEPMOD=/bin/true modules_install
-    "${SUDO[@]}" chroot "$ROOTFS_DIR" /bin/bash -c "depmod -a '$KVER'"
 fi
 "${SUDO[@]}" cp "$ARTIFACT_DIR/dtbs/qcom/sm7150-xiaomi-sweet.dtb" \
     "$ROOTFS_DIR/boot/dtbs/qcom/sm7150-xiaomi-sweet.dtb"
-"${SUDO[@]}" chroot "$ROOTFS_DIR" /bin/bash -c "depmod -a '$KVER'"
+# Regenerasi depmod di rootfs bila tersedia; artifact build sudah menyertakan modules.dep/alias.
+if "${SUDO[@]}" chroot "$ROOTFS_DIR" /bin/bash -c 'command -v depmod >/dev/null'; then
+    "${SUDO[@]}" chroot "$ROOTFS_DIR" /bin/bash -c "depmod -a '$KVER'"
+else
+    echo "NOTE: depmod tidak ada di rootfs; memakai modules.dep dari artifact build"
+fi
 
 echo "== Overlay berkas konfigurasi =="
 "${SUDO[@]}" cp -a "$ROOT_DIR/rootfs-overlay/." "$ROOTFS_DIR/"
 "${SUDO[@]}" cp "$ROOT_DIR/configs/deviceinfo/sweet.yaml" \
     "$ROOTFS_DIR/etc/deviceinfo/devices/sweet.yaml"
+
+# Jika overlay menyertakan firmware tambahan (mis. AW88263S ACF), normalisasi permission.
+if [ -d "$ROOTFS_DIR/lib/firmware" ]; then
+    "${SUDO[@]}" find "$ROOTFS_DIR/lib/firmware" -type d -exec chmod 0755 {} \;
+    "${SUDO[@]}" find "$ROOTFS_DIR/lib/firmware" -type f -exec chmod 0644 {} \;
+    "${SUDO[@]}" chown -R root:root "$ROOTFS_DIR/lib/firmware"
+fi
 
 # File overlay di checkout bisa 0600 / owner uid Termux. cp -a mempertahankan
 # itu, jadi service non-root tidak bisa membaca deviceinfo/UCM/hosts.
@@ -263,6 +277,14 @@ mkdir -p "/home/$USER/Music" "/home/$USER/Pictures" "/home/$USER/Videos" \
     "/home/$USER/Downloads" "/home/$USER/Documents"
 chown -R 32011:32011 "/home/$USER"
 touch /.writable_image
+'
+
+echo "== Aktifkan service dasar =="
+"${SUDO[@]}" chroot "$ROOTFS_DIR" /bin/bash -c '
+set -eux
+if command -v systemctl >/dev/null; then
+    systemctl enable systemd-timesyncd.service || true
+fi
 '
 
 echo "== Bersihkan & buat image =="

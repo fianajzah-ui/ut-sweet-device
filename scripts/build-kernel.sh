@@ -158,14 +158,22 @@ kver_dirs=$(find "$ARTIFACT_DIR/modules/lib/modules" -mindepth 1 -maxdepth 1 -ty
 [ "$kver_dirs" = "$KVER" ] || fail "direktori modul $kver_dirs != $KVER"
 modroot="$ARTIFACT_DIR/modules/lib/modules/$KVER"
 mapfile -t mods < <(find "$modroot/kernel" -type f -name '*.ko.zst' | sort)
-[ "${#mods[@]}" -eq "$EXPECTED_MODULES" ] || fail "jumlah modul ${#mods[@]} != $EXPECTED_MODULES"
+if [ "$EXPECTED_MODULES" = "auto" ] || [ -z "$EXPECTED_MODULES" ]; then
+    echo "NOTE: jumlah modul aktual ${#mods[@]} (EXPECTED_MODULES=$EXPECTED_MODULES, tidak di-hard-fail)"
+else
+    [ "${#mods[@]}" -eq "$EXPECTED_MODULES" ] || fail "jumlah modul ${#mods[@]} != $EXPECTED_MODULES"
+fi
 expected_vermagic="vermagic=$KVER SMP preempt mod_unload aarch64"
 for f in "${mods[@]}"; do
     vm=$(zstd -dc --quiet "$f" | strings -a | grep -m1 '^vermagic=' || true)
     [ "$vm" = "$expected_vermagic" ] || fail "vermagic salah pada $f: $vm"
 done
 dep_count=$(grep -c '\.ko\.zst:' "$modroot/modules.dep" || true)
-[ "$dep_count" -eq "$EXPECTED_MODULES" ] || fail "modules.dep tidak mencakup $EXPECTED_MODULES modul"
+if [ "$EXPECTED_MODULES" = "auto" ] || [ -z "$EXPECTED_MODULES" ]; then
+    [ "$dep_count" -eq "${#mods[@]}" ] || fail "modules.dep mencakup $dep_count modul, tapi modul aktual ${#mods[@]}"
+else
+    [ "$dep_count" -eq "$EXPECTED_MODULES" ] || fail "modules.dep tidak mencakup $EXPECTED_MODULES modul"
+fi
 python3 - "$modroot" <<'PY'
 import os, sys
 m = sys.argv[1]

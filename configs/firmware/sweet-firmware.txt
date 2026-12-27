@@ -40,3 +40,10 @@ install-legacy=qcom/a615_zap.mbn
 
 # Catatan: jangan mengambil firmware dari partisi vendor/system Android.
 # Android tetap utuh; firmware di atas adalah salinan referensi mainline.
+
+# Audio Smart PA (AWINIC AW88263S) - Redmi Note 10 Pro (sweet)
+# Gejala bila hilang/tidak cocok: "awinic,aw88263s ... unbound" pada I2C 4-0034/4-0035.
+# Firmware ACF tidak ada di repo mainline sweet/Adreno di atas.
+# Jika kernel/driver memintanya, salin manual dari dump vendor firmware yang legal
+# ke rootfs-overlay/lib/firmware/ (mis. aw88263s_acf.bin) sebelum build rootfs.
+# Jangan ambil dari partisi vendor/system Android secara langsung di perangkat.
