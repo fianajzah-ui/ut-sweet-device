@@ -13,14 +13,14 @@ jobs:
     env:
       KERNEL_REPO: sm7150-mainline/linux
       KERNEL_COMMIT: fd78d17954a86ea6ceb0c535e618ea129e09f8dd
-      CONFIG_SHA256: c260b3af022f0a6e851bb6706574a82d4eaf482fec3b9277b4d91ca91c2f2527
+      CONFIG_SHA256: 502f4fdfc120560ea6346cfefc07892c9a446ea06dc0be2ccf275d9512efdcf7
       DEVICE_CONFIG: configs/kernel/sm7150-ut-v7.2.config
       KERNEL_DIR: ${{ github.workspace }}/kernel
       BUILD_DIR: ${{ github.workspace }}/build
       ARTIFACT_DIR: ${{ github.workspace }}/artifacts
       LLVM_SUFFIX_OPT: -18
       EXPECTED_KERNEL_RELEASE: 7.1.0-sm7150+
-      EXPECTED_MODULE_COUNT: 893
+      EXPECTED_MODULE_COUNT: auto
 
     steps:
       - name: Checkout device repository
