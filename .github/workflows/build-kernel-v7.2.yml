@@ -11,9 +11,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
-      KERNEL_REPO: sm7150-mainline/linux
-      KERNEL_COMMIT: fd78d17954a86ea6ceb0c535e618ea129e09f8dd
-      CONFIG_SHA256: 23acc5fc4031b4767a64337b7fe06f383ea65840af6d32cc4ca8f603892dab3b
+      KERNEL_REPO: aleks-spv/linux
+      KERNEL_COMMIT: f948f7223047ab319b97b67c9b510a35fc3175ac
+      CONFIG_SHA256: b000d323b09234d275e81c5e149fee024c23935d2e181ab0553f15c0d8d89864
       DEVICE_CONFIG: configs/kernel/sm7150-ut-v7.2.config
       KERNEL_DIR: ${{ github.workspace }}/kernel
       BUILD_DIR: ${{ github.workspace }}/build
@@ -41,7 +41,7 @@ jobs:
           actual=$(git -C "$KERNEL_DIR" rev-parse HEAD)
           echo "kernel_head=$actual"
           test "$actual" = "$KERNEL_COMMIT"
-          git -C "$KERNEL_DIR" remote get-url origin | grep -q 'sm7150-mainline/linux'
+          git -C "$KERNEL_DIR" remote get-url origin | grep -q 'aleks-spv/linux'
           test -z "$(git -C "$KERNEL_DIR" status --porcelain)"
           grep -q '^VERSION = 7$' "$KERNEL_DIR/Makefile"
           grep -q '^PATCHLEVEL = 1$' "$KERNEL_DIR/Makefile"
