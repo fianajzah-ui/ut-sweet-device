@@ -78,6 +78,22 @@ jobs:
           ld.lld-18 --version | grep -q '18.1.3'
           llvm-ar-18 --version | grep -q '18.1.3'
 
+      - name: Apply kernel patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          patches=("$GITHUB_WORKSPACE/patches/kernel/"*.patch)
+          if [ ${#patches[@]} -eq 0 ]; then
+            echo "No kernel patches to apply."
+            exit 0
+          fi
+          for patch in "${patches[@]}"; do
+            echo "Applying $(basename "$patch")"
+            git -C "$KERNEL_DIR" apply --verbose "$patch"
+          done
+          git -C "$KERNEL_DIR" --no-pager diff --stat | tee "$ARTIFACT_DIR/kernel-patches.txt"
+
       - name: Build ARM64 Image, EFI image, all DTBs and modules
         shell: bash
         run: |

@@ -1,0 +1,117 @@
+--- a/drivers/power/supply/qcom_qg.c
++++ b/drivers/power/supply/qcom_qg.c
+@@ -35,6 +35,9 @@
+ 
+ 	struct power_supply *batt_psy;
+ 	struct power_supply_battery_info *batt_info;
++
++	int last_capacity;
++	bool last_capacity_valid;
+ };
+ 
+ static int qcom_qg_get_current(struct qcom_qg_chip *chip, u8 offset, int *val)
+@@ -79,12 +82,12 @@
+ }
+ 
+ /*
+- * Yes, this function simply calculates the capacity based on
+- * the current voltage. This will be rewritten in the future.
++ * Estimate capacity from voltage using a simple LiPo curve, then smooth
++ * changes to avoid jumps from noisy voltage readings.
+  */
+ static int qcom_qg_get_capacity(struct qcom_qg_chip *chip, int *val)
+ {
+-	int ret, voltage_now;
++	int ret, voltage_now, pct;
+ 	int voltage_min = chip->batt_info->voltage_min_design_uv;
+ 	int voltage_max = chip->batt_info->voltage_max_design_uv;
+ 
+@@ -95,14 +98,53 @@
+ 		return ret;
+ 	}
+ 
+-	if (voltage_now <= voltage_min)
+-		*val = 0;
+-	else if (voltage_now >= voltage_max)
+-		*val = 100;
+-	else
+-		*val = (((voltage_now - voltage_min) * 100) /
+-						(voltage_max - voltage_min));
++	if (voltage_now <= voltage_min) {
++		pct = 0;
++	} else if (voltage_now >= voltage_max) {
++		pct = 100;
++	} else {
++		static const struct { int uv; int pct; } curve[] = {
++			{ 3400000,   0 },
++			{ 3500000,   3 },
++			{ 3600000,   8 },
++			{ 3700000,  15 },
++			{ 3800000,  30 },
++			{ 3900000,  45 },
++			{ 4000000,  55 },
++			{ 4100000,  70 },
++			{ 4200000,  85 },
++			{ 4400000, 100 },
++		};
++		int i;
++
++		pct = 0;
++		for (i = 1; i < (int)ARRAY_SIZE(curve); i++) {
++			if (voltage_now <= curve[i].uv) {
++				int duv = curve[i].uv - curve[i - 1].uv;
++				int dp = curve[i].pct - curve[i - 1].pct;
++
++				pct = curve[i - 1].pct +
++					(voltage_now - curve[i - 1].uv) * dp / duv;
++				break;
++			}
++		}
++	}
++
++	/* Limit step size to reduce jumps from noisy voltage readings. */
++	if (!chip->last_capacity_valid) {
++		chip->last_capacity = pct;
++		chip->last_capacity_valid = true;
++	} else {
++		int delta = pct - chip->last_capacity;
++
++		if (delta > 2)
++			delta = 2;
++		else if (delta < -2)
++			delta = -2;
++		chip->last_capacity += delta;
++	}
+ 
++	*val = chip->last_capacity;
+ 	return 0;
+ }
+ 
+@@ -130,9 +172,25 @@
+ 	int ret;
+ 
+ 	switch (psp) {
+-	case POWER_SUPPLY_PROP_STATUS:
+-		val->intval = POWER_SUPPLY_STATUS_UNKNOWN;
++	case POWER_SUPPLY_PROP_STATUS: {
++		int cur = 0;
++
++		ret = qcom_qg_get_current(chip,
++				QG_S2_NORMAL_AVG_I_DATA0_REG, &cur);
++		if (ret) {
++			val->intval = POWER_SUPPLY_STATUS_UNKNOWN;
++			break;
++		}
++
++		/* PMIC reports charging current as positive after conversion. */
++		if (cur > 50000)
++			val->intval = POWER_SUPPLY_STATUS_CHARGING;
++		else if (cur < -50000)
++			val->intval = POWER_SUPPLY_STATUS_DISCHARGING;
++		else
++			val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
+ 		break;
++	}
+ 	case POWER_SUPPLY_PROP_TECHNOLOGY:
+ 		val->intval = POWER_SUPPLY_TECHNOLOGY_LION;
+ 		break;
