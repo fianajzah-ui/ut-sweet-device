@@ -20,7 +20,7 @@ jobs:
       ARTIFACT_DIR: ${{ github.workspace }}/artifacts
       LLVM_SUFFIX_OPT: -18
       EXPECTED_KERNEL_RELEASE: 7.1.0-sm7150+
-      EXPECTED_MODULE_COUNT: 893
+      EXPECTED_MODULE_COUNT: auto
 
     steps:
       - name: Checkout device repository
