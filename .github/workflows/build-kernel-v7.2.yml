@@ -13,7 +13,7 @@ jobs:
     env:
       KERNEL_REPO: aleks-spv/linux
       KERNEL_COMMIT: f948f7223047ab319b97b67c9b510a35fc3175ac
-      CONFIG_SHA256: 5112387c9312fb4fa1354cdc14ae1bd1d779e9fc1bff2f95ffcc366399958b65
+      CONFIG_SHA256: 8d36441a6c067adaa8b168acc1bc853a2e982bf467db29f888189f6622f2f912
       DEVICE_CONFIG: configs/kernel/sm7150-ut-v7.2.config
       KERNEL_DIR: ${{ github.workspace }}/kernel
       BUILD_DIR: ${{ github.workspace }}/build
