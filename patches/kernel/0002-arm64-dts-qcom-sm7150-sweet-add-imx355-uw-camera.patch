@@ -1,13 +1,13 @@
 diff --git a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
-index a68598d..3b9f2d0 100644
+index f99f055..43d221f 100644
 --- a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
 +++ b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
-@@ -8,10 +8,12 @@
+@@ -6,10 +6,12 @@
+  */
+ 
  /dts-v1/;
  
  #include "sm7150-xiaomi-common.dtsi"
- #include <dt-bindings/clock/qcom,sm7150-camcc.h>
- #include <dt-bindings/gpio/gpio.h>
 +#include <dt-bindings/clock/qcom,sm7150-camcc.h>
 +#include <dt-bindings/gpio/gpio.h>
  
@@ -15,9 +15,53 @@ index a68598d..3b9f2d0 100644
  /delete-node/ &npu_mem;
  /delete-node/ &ipa_fw_mem;
  /delete-node/ &ipa_gsi_mem;
-@@ -410,10 +412,57 @@
- 			};
+@@ -72,10 +74,43 @@
+ 			qcom,client-id = <1>;
+ 			qcom,vmid = <QCOM_SCM_VMID_MSS_MSA>;
  		};
+ 	};
+ 
++	/* Experimental camera regulators for sweet UW IMX355 (best-effort).
++	 * Downstream: vio via pm6150l gpio 4 (camera_v_swio_depth_regulator, 1.8V).
++	 * AVDD/DVDD rails not exposed in downstream sensor node; dummies satisfy driver.
++	 */
++	camera_uw_avdd: regulator-camera-uw-avdd {
++		compatible = "regulator-fixed";
++		regulator-name = "camera_uw_avdd";
++		regulator-min-microvolt = <2800000>;
++		regulator-max-microvolt = <2800000>;
++		regulator-always-on;
++	};
++
++	camera_uw_dvdd: regulator-camera-uw-dvdd {
++		compatible = "regulator-fixed";
++		regulator-name = "camera_uw_dvdd";
++		regulator-min-microvolt = <1200000>;
++		regulator-max-microvolt = <1200000>;
++		regulator-always-on;
++	};
++
++	camera_uw_dovdd: regulator-camera-uw-dovdd {
++		compatible = "regulator-fixed";
++		regulator-name = "camera_uw_dovdd";
++		regulator-min-microvolt = <1800000>;
++		regulator-max-microvolt = <1800000>;
++		regulator-enable-ramp-delay = <100>;
++		enable-active-high;
++		gpio = <&pm6150l_gpios 4 GPIO_ACTIVE_HIGH>;
++		vin-supply = <&vreg_l10a_1p8>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam_uw_vio_en>;
++	};
++
+ 	sound {
+ 		compatible = "xiaomi,sweet-sndcard";
+ 		pinctrl-0 = <&pri_mi2s_active &pri_mi2s_ws_active>;
+ 		pinctrl-names = "default";
+ 		model = "Redmi Note 10 Pro";
+@@ -334,10 +369,57 @@
+ 		qcom,rx-channel-mapping = /bits/ 8 <1 2 1 1 2 1 1 2>;
+ 		#sound-dai-cells = <1>;
  	};
  };
  
@@ -73,7 +117,7 @@ index a68598d..3b9f2d0 100644
  
  	wcd937x_tx: codec@0,3 {
  		compatible = "sdw20217010a00";
-@@ -422,10 +471,19 @@
+@@ -346,11 +428,34 @@
  		qcom,tx-channel-mapping = /bits/ 8 <1 1 2 1 2 3 3 4 1 2 3 4>;
  		#sound-dai-cells = <1>;
  	};
@@ -89,7 +133,22 @@ index a68598d..3b9f2d0 100644
 +};
 +
  &tlmm {
- 	cam_uw_mclk1_default: cam-uw-mclk1-default-state {
- 		pins = "gpio14";
- 		function = "cam_mclk";
++	cam_uw_mclk1_default: cam-uw-mclk1-default-state {
++		pins = "gpio14";
++		function = "cam_mclk";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	cam_uw_reset_default: cam-uw-reset-default-state {
++		pins = "gpio25";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
+ 	amp_t_int_default: amp-t-int-default-state {
+ 		pins = "gpio93";
+ 		function = "gpio";
  		drive-strength = <2>;
+ 		bias-pull-up;
