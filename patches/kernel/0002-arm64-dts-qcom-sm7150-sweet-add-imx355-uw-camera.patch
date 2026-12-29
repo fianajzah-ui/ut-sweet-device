@@ -1,0 +1,141 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: fianajzah-ui <fianajzah-ui@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 00:00:00 +0000
+Subject: [PATCH] arm64: dts: qcom: sm7150-xiaomi-sweet: add IMX355 UW camera (experimental)
+
+Experimental bring-up for Xiaomi Redmi Note 10 Pro (sweet) ultra-wide camera.
+Based on downstream FDT mapping (cam-sensor@4 / imx355, sensor-id 4):
+- CCI1 master 0, CSIPHY2, MCLK1 19.2MHz, reset GPIO25
+- I2C address assumed 0x1a (downstream uses sensor index, not I2C addr)
+- Power rails are best-effort placeholders (downstream exposed vio only);
+  imx355 driver requires avdd/dvdd/dovdd supplies.
+
+Signed-off-by: fianajzah-ui <fianajzah-ui@users.noreply.github.com>
+---
+ arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts | 126 ++++++++++++++++++++++
+ 1 file changed, 126 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
+index 1111111..2222222 100644
+--- a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
++++ b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
+@@ -7,6 +7,10 @@
+ /dts-v1/;
+ 
+ #include "sm7150-xiaomi-common.dtsi"
++#include <dt-bindings/clock/qcom,sm7150-camcc.h>
++#include <dt-bindings/gpio/gpio.h>
++ 
+ /delete-node/ &wlan_msa_mem;
+ /delete-node/ &npu_mem;
+@@ -74,6 +78,39 @@
+ 		};
+ 	};
+ 
++	/* Experimental camera regulators (best-effort / placeholders for sweet UW IMX355).
++	 * Downstream exposes only vio; real AVDD/DVDD rails need confirmation.
++	 */
++	camera_uw_avdd: regulator-camera-uw-avdd {
++		compatible = "regulator-fixed";
++		regulator-name = "camera_uw_avdd";
++		regulator-min-microvolt = <2800000>;
++		regulator-max-microvolt = <2800000>;
++		regulator-always-on;
++	};
++
++	camera_uw_dvdd: regulator-camera-uw-dvdd {
++		compatible = "regulator-fixed";
++		regulator-name = "camera_uw_dvdd";
++		regulator-min-microvolt = <1200000>;
++		regulator-max-microvolt = <1200000>;
++		regulator-always-on;
++	};
++
++	camera_uw_dovdd: regulator-camera-uw-dovdd {
++		compatible = "regulator-fixed";
++		regulator-name = "camera_uw_dovdd";
++		regulator-min-microvolt = <1800000>;
++		regulator-max-microvolt = <1800000>;
++		regulator-always-on;
++	};
++
+ 	sound {
+ 		compatible = "xiaomi,sweet-sndcard";
+ 		pinctrl-0 = <&pri_mi2s_active &pri_mi2s_ws_active>;
+@@ -126,6 +163,95 @@
+ 	};
+ };
+ 
++&camss {
++	status = "okay";
++
++	ports {
++		port@2 {
++			camss_endpoint_uw: endpoint {
++				data-lanes = <1 2 3 4>;
++				remote-endpoint = <&imx355_ep>;
++			};
++		};
++	};
++};
++
++&cci1 {
++	status = "okay";
++};
++
++&cci1_i2c0 {
++	camera@1a {
++		compatible = "sony,imx355";
++		reg = <0x1a>;
++
++		reset-gpios = <&tlmm 25 GPIO_ACTIVE_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam_uw_mclk1_default &cam_uw_reset_default>;
++
++		clocks = <&camcc CAMCC_MCLK1_CLK>;
++		assigned-clocks = <&camcc CAMCC_MCLK1_CLK>;
++		assigned-clock-rates = <19200000>;
++
++		avdd-supply = <&camera_uw_avdd>;
++		dvdd-supply = <&camera_uw_dvdd>;
++		dovdd-supply = <&camera_uw_dovdd>;
++
++		orientation = <1>; /* rear */
++		rotation = <90>;
++
++		port {
++			imx355_ep: endpoint {
++				data-lanes = <1 2 3 4>;
++				link-frequencies = /bits/ 64 <360000000>;
++				remote-endpoint = <&camss_endpoint_uw>;
++			};
++		};
++	};
++};
++
+ &pm6150_resin {
+ 	linux,code = <KEY_VOLUMEDOWN>;
+ 	status = "okay";
+@@ -219,6 +345,26 @@
+ };
+ 
+ &tlmm {
+ 	/* Reserved I/Os for NFC and FP */
+ 	gpio-reserved-ranges = <0 4>, <59 4>;
++
++	cam_uw_mclk1_default: cam-uw-mclk1-default-state {
++		pins = "gpio14";
++		function = "cam_mclk";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	cam_uw_reset_default: cam-uw-reset-default-state {
++		pins = "gpio25";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
+ 
+ 	panel_esd_pin: panel-esd-state {
+ 		pins = "gpio4";
