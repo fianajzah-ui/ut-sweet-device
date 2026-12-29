@@ -1,34 +1,23 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: fianajzah-ui <fianajzah-ui@users.noreply.github.com>
-Date: Tue, 29 Dec 2026 00:00:00 +0000
-Subject: [PATCH] arm64: dts: qcom: sm7150-xiaomi-sweet: add IMX355 UW camera (experimental)
-
-Experimental bring-up for Xiaomi Redmi Note 10 Pro (sweet) ultra-wide camera.
-Based on downstream FDT mapping (cam-sensor@4 / imx355, sensor-id 4):
-- CCI1 master 0, CSIPHY2, MCLK1 19.2MHz, reset GPIO25
-- I2C address assumed 0x1a (downstream uses sensor index, not I2C addr)
-- Power rails are best-effort placeholders (downstream exposed vio only);
-  imx355 driver requires avdd/dvdd/dovdd supplies.
-
-Signed-off-by: fianajzah-ui <fianajzah-ui@users.noreply.github.com>
----
- arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts | 126 ++++++++++++++++++++++
- 1 file changed, 126 insertions(+)
-
 diff --git a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
-index 1111111..2222222 100644
+index f99f055..a68598d 100644
 --- a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
 +++ b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
-@@ -7,6 +7,10 @@
+@@ -6,10 +6,12 @@
+  */
+ 
  /dts-v1/;
  
  #include "sm7150-xiaomi-common.dtsi"
 +#include <dt-bindings/clock/qcom,sm7150-camcc.h>
 +#include <dt-bindings/gpio/gpio.h>
-+ 
+ 
  /delete-node/ &wlan_msa_mem;
  /delete-node/ &npu_mem;
-@@ -74,6 +78,39 @@
+ /delete-node/ &ipa_fw_mem;
+ /delete-node/ &ipa_gsi_mem;
+@@ -72,10 +74,37 @@
+ 			qcom,client-id = <1>;
+ 			qcom,vmid = <QCOM_SCM_VMID_MSS_MSA>;
  		};
  	};
  
@@ -62,7 +51,11 @@ index 1111111..2222222 100644
  	sound {
  		compatible = "xiaomi,sweet-sndcard";
  		pinctrl-0 = <&pri_mi2s_active &pri_mi2s_ws_active>;
-@@ -126,6 +163,95 @@
+ 		pinctrl-names = "default";
+ 		model = "Redmi Note 10 Pro";
+@@ -334,10 +363,57 @@
+ 		qcom,rx-channel-mapping = /bits/ 8 <1 2 1 1 2 1 1 2>;
+ 		#sound-dai-cells = <1>;
  	};
  };
  
@@ -113,16 +106,17 @@ index 1111111..2222222 100644
 +	};
 +};
 +
- &pm6150_resin {
- 	linux,code = <KEY_VOLUMEDOWN>;
+ &swr_tx {
  	status = "okay";
-@@ -219,6 +345,26 @@
+ 
+ 	wcd937x_tx: codec@0,3 {
+ 		compatible = "sdw20217010a00";
+@@ -347,10 +423,24 @@
+ 		#sound-dai-cells = <1>;
+ 	};
  };
  
  &tlmm {
- 	/* Reserved I/Os for NFC and FP */
- 	gpio-reserved-ranges = <0 4>, <59 4>;
-+
 +	cam_uw_mclk1_default: cam-uw-mclk1-default-state {
 +		pins = "gpio14";
 +		function = "cam_mclk";
@@ -136,6 +130,9 @@ index 1111111..2222222 100644
 +		drive-strength = <2>;
 +		bias-disable;
 +	};
- 
- 	panel_esd_pin: panel-esd-state {
- 		pins = "gpio4";
++
+ 	amp_t_int_default: amp-t-int-default-state {
+ 		pins = "gpio93";
+ 		function = "gpio";
+ 		drive-strength = <2>;
+ 		bias-pull-up;
