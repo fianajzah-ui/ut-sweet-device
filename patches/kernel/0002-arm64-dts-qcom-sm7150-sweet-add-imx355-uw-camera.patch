@@ -1,13 +1,13 @@
 diff --git a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
-index f99f055..a68598d 100644
+index a68598d..3b9f2d0 100644
 --- a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
 +++ b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
-@@ -6,10 +6,12 @@
-  */
- 
+@@ -8,10 +8,12 @@
  /dts-v1/;
  
  #include "sm7150-xiaomi-common.dtsi"
+ #include <dt-bindings/clock/qcom,sm7150-camcc.h>
+ #include <dt-bindings/gpio/gpio.h>
 +#include <dt-bindings/clock/qcom,sm7150-camcc.h>
 +#include <dt-bindings/gpio/gpio.h>
  
@@ -15,47 +15,9 @@ index f99f055..a68598d 100644
  /delete-node/ &npu_mem;
  /delete-node/ &ipa_fw_mem;
  /delete-node/ &ipa_gsi_mem;
-@@ -72,10 +74,37 @@
- 			qcom,client-id = <1>;
- 			qcom,vmid = <QCOM_SCM_VMID_MSS_MSA>;
+@@ -410,10 +412,57 @@
+ 			};
  		};
- 	};
- 
-+	/* Experimental camera regulators (best-effort / placeholders for sweet UW IMX355).
-+	 * Downstream exposes only vio; real AVDD/DVDD rails need confirmation.
-+	 */
-+	camera_uw_avdd: regulator-camera-uw-avdd {
-+		compatible = "regulator-fixed";
-+		regulator-name = "camera_uw_avdd";
-+		regulator-min-microvolt = <2800000>;
-+		regulator-max-microvolt = <2800000>;
-+		regulator-always-on;
-+	};
-+
-+	camera_uw_dvdd: regulator-camera-uw-dvdd {
-+		compatible = "regulator-fixed";
-+		regulator-name = "camera_uw_dvdd";
-+		regulator-min-microvolt = <1200000>;
-+		regulator-max-microvolt = <1200000>;
-+		regulator-always-on;
-+	};
-+
-+	camera_uw_dovdd: regulator-camera-uw-dovdd {
-+		compatible = "regulator-fixed";
-+		regulator-name = "camera_uw_dovdd";
-+		regulator-min-microvolt = <1800000>;
-+		regulator-max-microvolt = <1800000>;
-+		regulator-always-on;
-+	};
-+
- 	sound {
- 		compatible = "xiaomi,sweet-sndcard";
- 		pinctrl-0 = <&pri_mi2s_active &pri_mi2s_ws_active>;
- 		pinctrl-names = "default";
- 		model = "Redmi Note 10 Pro";
-@@ -334,10 +363,57 @@
- 		qcom,rx-channel-mapping = /bits/ 8 <1 2 1 1 2 1 1 2>;
- 		#sound-dai-cells = <1>;
  	};
  };
  
@@ -111,28 +73,23 @@ index f99f055..a68598d 100644
  
  	wcd937x_tx: codec@0,3 {
  		compatible = "sdw20217010a00";
-@@ -347,10 +423,24 @@
+@@ -422,10 +471,19 @@
+ 		qcom,tx-channel-mapping = /bits/ 8 <1 1 2 1 2 3 3 4 1 2 3 4>;
  		#sound-dai-cells = <1>;
  	};
  };
  
++&pm6150l_gpios {
++	cam_uw_vio_en: cam-uw-vio-en-state {
++		pins = "gpio4";
++		function = PMIC_GPIO_FUNC_NORMAL;
++		power-source = <0>;
++		output-low;
++	};
++};
++
  &tlmm {
-+	cam_uw_mclk1_default: cam-uw-mclk1-default-state {
-+		pins = "gpio14";
-+		function = "cam_mclk";
-+		drive-strength = <2>;
-+		bias-disable;
-+	};
-+
-+	cam_uw_reset_default: cam-uw-reset-default-state {
-+		pins = "gpio25";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-disable;
-+	};
-+
- 	amp_t_int_default: amp-t-int-default-state {
- 		pins = "gpio93";
- 		function = "gpio";
+ 	cam_uw_mclk1_default: cam-uw-mclk1-default-state {
+ 		pins = "gpio14";
+ 		function = "cam_mclk";
  		drive-strength = <2>;
- 		bias-pull-up;
