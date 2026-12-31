@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ut-sweet-device build <noreply@example.com>
+Date: Thu, 31 Dec 2026 00:00:00 +0000
+Subject: [PATCH] arm64: dts: qcom: sm7150-xiaomi-common: enable pm6150l flash LED
+
+The PM6150L flash LED controller node has a torch LED child defined but the
+controller remains disabled (inherited from pm6150l.dtsi). Enable it so the
+leds-qcom-flash driver probes and exposes the flashlight LED to userspace.
+
+Signed-off-by: ut-sweet-device build <noreply@example.com>
+---
+ arch/arm64/boot/dts/qcom/sm7150-xiaomi-common.dtsi | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-common.dtsi b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-common.dtsi
+index 1111111..2222222 100644
+--- a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-common.dtsi
+@@ -629,6 +629,8 @@
+ };
+ 
+ &pm6150l_flash {
++	status = "okay";
++
+ 	led-1 {
+ 		function = LED_FUNCTION_FLASH;
+ 		color = <LED_COLOR_ID_WHITE>;

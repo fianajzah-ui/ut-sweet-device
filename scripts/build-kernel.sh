@@ -36,6 +36,21 @@ cp "$CONFIG_FILE" "$ARTIFACT_DIR/config-used.config"
 echo "$KERNEL_BASE_CONFIG_SHA256  $ARTIFACT_DIR/config-used.config" | sha256sum --check -
 cp "$CONFIG_FILE" "$BUILD_DIR/.config"
 
+# Patch lokal (mis. fix DTS) - diterapkan ke worktree kernel yang sudah dipin.
+PATCH_DIR="$ROOT_DIR/configs/kernel/patches"
+if [ -d "$PATCH_DIR" ]; then
+    for p in "$PATCH_DIR"/*.patch; do
+        [ -f "$p" ] || continue
+        echo "== apply patch $(basename "$p") =="
+        if git -C "$KERNEL_DIR" apply --reverse --check "$p" >/dev/null 2>&1; then
+            echo "  already applied, skip"
+        else
+            git -C "$KERNEL_DIR" apply --check "$p"
+            git -C "$KERNEL_DIR" apply "$p"
+        fi
+    done
+fi
+
 # Compiler v7.2.
 # CI/default target memakai LLVM 18.1.3 + suffix -18.
 # Lokal diizinkan memakai compiler lain secara eksplisit:

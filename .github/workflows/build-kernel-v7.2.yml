@@ -47,6 +47,24 @@ jobs:
           grep -q '^PATCHLEVEL = 1$' "$KERNEL_DIR/Makefile"
           grep -q '^SUBLEVEL = 0$' "$KERNEL_DIR/Makefile"
 
+      - name: Apply local kernel patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          PATCH_DIR="$GITHUB_WORKSPACE/configs/kernel/patches"
+          if [ -d "$PATCH_DIR" ]; then
+            shopt -s nullglob
+            for p in "$PATCH_DIR"/*.patch; do
+              echo "== apply patch $(basename "$p") =="
+              if git -C "$KERNEL_DIR" apply --reverse --check "$p" >/dev/null 2>&1; then
+                echo "  already applied, skip"
+              else
+                git -C "$KERNEL_DIR" apply --check "$p"
+                git -C "$KERNEL_DIR" apply "$p"
+              fi
+            done
+          fi
+
       - name: Verify validated config and stage as build .config
         shell: bash
         run: |
