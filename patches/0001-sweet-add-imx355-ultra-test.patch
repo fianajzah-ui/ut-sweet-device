@@ -1,6 +1,25 @@
 --- a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
 +++ b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
-@@ -274,6 +274,20 @@
+@@ -127,6 +127,18 @@
+ 		regulator-boot-on;
+ 		startup-delay-us = <4000>;
+ 	};
++
++	/* Test-only: IMX355 ultrawide (sweet). Map avdd/dvdd to VIO rail for probe test. */
++	camera_uw_dovdd: regulator-camera-uw-dovdd {
++		compatible = "regulator-fixed";
++		regulator-name = "camera_uw_dovdd";
++		regulator-min-microvolt = <1800000>;
++		regulator-max-microvolt = <1800000>;
++		regulator-enable-ramp-delay = <100>;
++		enable-active-high;
++		gpio = <&pm6150l_gpios 4 GPIO_ACTIVE_HIGH>;
++		vin-supply = <&vreg_s5a_2p0>;
++	};
+ };
+ 
+ &dispcc {
+@@ -274,6 +286,20 @@
  		bias-pull-up;
  		input-enable;
  	};
@@ -21,25 +40,13 @@
  };
  
  &uart8 {
-@@ -287,3 +301,65 @@
+@@ -287,3 +313,49 @@
  &wifi {
  	qcom,ath10k-calibration-variant = "xiaomi_sweet";
  };
 +
 +&camcc {
 +	status = "okay";
-+};
-+
-+/* Test-only: IMX355 ultrawide (sweet). Map avdd/dvdd to VIO rail for probe test. */
-+camera_uw_dovdd: regulator-camera-uw-dovdd {
-+	compatible = "regulator-fixed";
-+	regulator-name = "camera_uw_dovdd";
-+	regulator-min-microvolt = <1800000>;
-+	regulator-max-microvolt = <1800000>;
-+	regulator-enable-ramp-delay = <100>;
-+	enable-active-high;
-+	gpio = <&pm6150l_gpios 4 GPIO_ACTIVE_HIGH>;
-+	vin-supply = <&vreg_s5a_2p0>;
 +};
 +
 +&camss {
@@ -63,20 +70,16 @@
 +		reg = <0x1a>;
 +
 +		reset-gpios = <&tlmm 25 GPIO_ACTIVE_LOW>;
++		pinctrl-0 = <&cam_uw_mclk1_default &cam_uw_reset_default>;
 +		pinctrl-names = "default";
-+		pinctrl-0 = <&cam_uw_mclk1_default>, <&cam_uw_reset_default>;
 +
-+		clocks = <&camcc CAM_CC_MCLK1_CLK>;
-+		assigned-clocks = <&camcc CAM_CC_MCLK1_CLK>;
++		clocks = <&camcc CAMCC_MCLK1_CLK>;
++		assigned-clocks = <&camcc CAMCC_MCLK1_CLK>;
 +		assigned-clock-rates = <19200000>;
 +
-+		/* TEST: map avdd/dvdd to VIO rail; downstream ultra uses VIO only */
 +		avdd-supply = <&camera_uw_dovdd>;
-+		dvdd-supply = <&camera_uw_dovdd>;
 +		dovdd-supply = <&camera_uw_dovdd>;
-+
-+		orientation = <1>;
-+		rotation = <90>;
++		dvdd-supply = <&camera_uw_dovdd>;
 +
 +		port {
 +			imx355_ep: endpoint {
