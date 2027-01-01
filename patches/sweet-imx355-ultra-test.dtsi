@@ -2,14 +2,30 @@
  * Test-only IMX355 ultrawide node for Xiaomi sweet (sm7150).
  * Reference snippet matching patches/0001-sweet-add-imx355-ultra-test.patch.
  *
- * IMPORTANT:
- * - avdd/dvdd are pointed to dovdd rail for first bringup test.
- * - Downstream ultra only exposes VIO (1.8V, pm6150l gpio 4).
- * - Keep 3 supplies because mainline imx355 driver/binding requires them.
- * - camss endpoint/CCI bus mapping is best-effort for v7.2; verify after build.
+ * Based on decompiled installed DTB (old working node structure) comparison.
+ * - avdd/dvdd kept as separate always-on dummy fixed regulators (2.8V/1.2V)
+ *   to match old DTB structure; dovdd is the real VIO rail (pm6150l gpio4).
+ * - Adds missing PMIC GPIO pinctrl for dovdd enable.
+ * - Best-effort bringup; probe previously failed with -EIO (sensor ID read).
  */
 
-/* Root-node regulator (must be inside / { ... }; in the DTS) */
+/* Root-node regulators (must be inside / { ... }; in the DTS) */
+camera_uw_avdd: regulator-camera-uw-avdd {
+	compatible = "regulator-fixed";
+	regulator-name = "camera_uw_avdd";
+	regulator-min-microvolt = <2800000>;
+	regulator-max-microvolt = <2800000>;
+	regulator-always-on;
+};
+
+camera_uw_dvdd: regulator-camera-uw-dvdd {
+	compatible = "regulator-fixed";
+	regulator-name = "camera_uw_dvdd";
+	regulator-min-microvolt = <1200000>;
+	regulator-max-microvolt = <1200000>;
+	regulator-always-on;
+};
+
 camera_uw_dovdd: regulator-camera-uw-dovdd {
 	compatible = "regulator-fixed";
 	regulator-name = "camera_uw_dovdd";
@@ -19,6 +35,8 @@ camera_uw_dovdd: regulator-camera-uw-dovdd {
 	enable-active-high;
 	gpio = <&pm6150l_gpios 4 GPIO_ACTIVE_HIGH>;
 	vin-supply = <&vreg_s5a_2p0>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&cam_uw_vio_en_default>;
 };
 
 /* TLMM pinctrl (inside &tlmm) */
@@ -38,6 +56,15 @@ cam_uw_reset_default: cam-uw-reset-default-state {
 
 &camcc {
 	status = "okay";
+};
+
+&pm6150l_gpios {
+	cam_uw_vio_en_default: cam-uw-vio-en-state {
+		pins = "gpio4";
+		function = "normal";
+		power-source = <0>;
+		output-low;
+	};
 };
 
 &camss {
@@ -68,10 +95,9 @@ cam_uw_reset_default: cam-uw-reset-default-state {
 		assigned-clocks = <&camcc CAMCC_MCLK1_CLK>;
 		assigned-clock-rates = <19200000>;
 
-		/* TEST: map avdd/dvdd to VIO rail; downstream ultra uses VIO only */
-		avdd-supply = <&camera_uw_dovdd>;
+		avdd-supply = <&camera_uw_avdd>;
+		dvdd-supply = <&camera_uw_dvdd>;
 		dovdd-supply = <&camera_uw_dovdd>;
-		dvdd-supply = <&camera_uw_dovdd>;
 
 		port {
 			imx355_ep: endpoint {

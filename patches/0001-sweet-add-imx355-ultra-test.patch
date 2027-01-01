@@ -1,11 +1,27 @@
 --- a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
 +++ b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
-@@ -127,6 +127,18 @@
+@@ -127,6 +127,36 @@
  		regulator-boot-on;
  		startup-delay-us = <4000>;
  	};
 +
-+	/* Test-only: IMX355 ultrawide (sweet). Map avdd/dvdd to VIO rail for probe test. */
++	/* IMX355 ultrawide (sweet) - test bringup. */
++	camera_uw_avdd: regulator-camera-uw-avdd {
++		compatible = "regulator-fixed";
++		regulator-name = "camera_uw_avdd";
++		regulator-min-microvolt = <2800000>;
++		regulator-max-microvolt = <2800000>;
++		regulator-always-on;
++	};
++
++	camera_uw_dvdd: regulator-camera-uw-dvdd {
++		compatible = "regulator-fixed";
++		regulator-name = "camera_uw_dvdd";
++		regulator-min-microvolt = <1200000>;
++		regulator-max-microvolt = <1200000>;
++		regulator-always-on;
++	};
++
 +	camera_uw_dovdd: regulator-camera-uw-dovdd {
 +		compatible = "regulator-fixed";
 +		regulator-name = "camera_uw_dovdd";
@@ -15,11 +31,13 @@
 +		enable-active-high;
 +		gpio = <&pm6150l_gpios 4 GPIO_ACTIVE_HIGH>;
 +		vin-supply = <&vreg_s5a_2p0>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam_uw_vio_en_default>;
 +	};
  };
  
  &dispcc {
-@@ -274,6 +286,20 @@
+@@ -274,6 +304,20 @@
  		bias-pull-up;
  		input-enable;
  	};
@@ -40,13 +58,22 @@
  };
  
  &uart8 {
-@@ -287,3 +313,49 @@
+@@ -287,3 +331,58 @@
  &wifi {
  	qcom,ath10k-calibration-variant = "xiaomi_sweet";
  };
 +
 +&camcc {
 +	status = "okay";
++};
++
++&pm6150l_gpios {
++	cam_uw_vio_en_default: cam-uw-vio-en-state {
++		pins = "gpio4";
++		function = "normal";
++		power-source = <0>;
++		output-low;
++	};
 +};
 +
 +&camss {
@@ -77,9 +104,9 @@
 +		assigned-clocks = <&camcc CAMCC_MCLK1_CLK>;
 +		assigned-clock-rates = <19200000>;
 +
-+		avdd-supply = <&camera_uw_dovdd>;
++		avdd-supply = <&camera_uw_avdd>;
++		dvdd-supply = <&camera_uw_dvdd>;
 +		dovdd-supply = <&camera_uw_dovdd>;
-+		dvdd-supply = <&camera_uw_dovdd>;
 +
 +		port {
 +			imx355_ep: endpoint {
