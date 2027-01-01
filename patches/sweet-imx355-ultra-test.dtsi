@@ -1,0 +1,74 @@
+/*
+ * Test-only IMX355 ultrawide node for Xiaomi sweet (sm7150).
+ * Based on decompiled installed DTB + downstream sweet_dtbo.dts comparison.
+ *
+ * IMPORTANT:
+ * - avdd/dvdd are pointed to dovdd rail for first bringup test.
+ * - Downstream ultra only exposes VIO (1.8V, pm6150l gpio 4).
+ * - Keep 3 supplies because mainline imx355 driver/binding requires them.
+ * - Verify cci bus/master mapping for your final DTS layout.
+ */
+
+/* Regulator (VIO / DOVDD) */
+camera_uw_dovdd: regulator-camera-uw-dovdd {
+	compatible = "regulator-fixed";
+	regulator-name = "camera_uw_dovdd";
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	regulator-enable-ramp-delay = <100>;
+	enable-active-high;
+	gpio = <&pm6150l_gpios 4 GPIO_ACTIVE_HIGH>;
+	vin-supply = <&vreg_s5a_2p0>;
+	/* add pinctrl if your board DTS requires it */
+};
+
+/* TLMM pinctrl (adjust names/parent to match your DTS) */
+cam_uw_mclk1_default: cam-uw-mclk1-default-state {
+	pins = "gpio14";
+	function = "cam_mclk";
+	drive-strength = <2>;
+	bias-disable;
+};
+
+cam_uw_reset_default: cam-uw-reset-default-state {
+	pins = "gpio25";
+	function = "gpio";
+	drive-strength = <2>;
+	bias-disable;
+};
+
+/* CCI node */
+&cci { /* or &cci0 / cci@ac4b000 depending on source tree */
+	status = "okay";
+};
+
+&cci_i2c0 { /* adjust to i2c-bus@0 of the correct CCI controller */
+	camera@1a {
+		compatible = "sony,imx355";
+		reg = <0x1a>;
+
+		reset-gpios = <&tlmm 25 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_uw_mclk1_default &cam_uw_reset_default>;
+
+		clocks = <&camcc CAM_CC_MCLK1_CLK>;
+		assigned-clocks = <&camcc CAM_CC_MCLK1_CLK>;
+		assigned-clock-rates = <19200000>;
+
+		/* TEST: map avdd/dvdd to VIO rail; downstream ultra uses VIO only */
+		avdd-supply = <&camera_uw_dovdd>;
+		dvdd-supply = <&camera_uw_dovdd>;
+		dovdd-supply = <&camera_uw_dovdd>;
+
+		orientation = <1>;
+		rotation = <90>;
+
+		port {
+			imx355_ep: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <360000000>;
+				remote-endpoint = <&csiphy2_ep>; /* verify endpoint label */
+			};
+		};
+	};
+};
