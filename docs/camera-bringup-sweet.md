@@ -86,3 +86,39 @@ Common causes for `imx355 ... failed to find sensor: -5` on this bringup:
 
 ## Notes
 - Reinstalling the existing `ut-sweet-kernel-v7.2-52469962526.zip` kernel was verified as a no-op (same `vmlinuz.efi` and same `sm7150-xiaomi-sweet.dtb` SHA256 already installed). The camera issue is not caused by a wrong kernel install.
+
+## Local findings (this device)
+
+### Vendor sensors (from MIUI `vendor.img`)
+`/vendor/lib64/camera/` confirms this sweet has modules for:
+- `imx355` ultrawide (sunny/ofilm)
+- `imx471` front (sunny/ofilm)
+- `ov5675` macro (sunny/ofilm)
+- `s5kgw3` / `s5khm2` wide/main (sunny/ofilm)
+- `gc02m1` / `ov02b1b` depth (sunny/ofilm)
+
+So the IMX355 node is plausible for this device (ultrawide role).
+
+### DT node (from installed kernel DTB)
+Decompiled `sm7150-xiaomi-sweet.dtb` (from the installed v7.2 zip) shows:
+- `cci@ac4b000` enabled
+- `camera@1a` (`sony,imx355`, reg `0x1a`) on `i2c-bus@0`
+- reset: tlmm GPIO 25, active-low
+- mclk: CAM MCLK on gpio14, 19.2MHz (`0x124f800`)
+- supplies: avdd 2.8V (always-on), dvdd 1.2V (always-on), dovdd 1.8V (gpio-controlled)
+- 4-lane CSI endpoint linked to camss
+
+### Why it still fails
+Probe fails at chip-ID read (`failed to find sensor: -5` = I2C EIO), so the issue is likely one of:
+- wrong power/reset sequencing for this exact sweet variant/module
+- wrong rail/GPIO/clock details
+- sensor variant mismatch on this unit
+- CCI/sensor power rail not actually reaching the sensor as expected
+
+### Immediate next debug steps
+1. Compare this node against Xiaomi sweet Android kernel camera DTS (MIUI GPL / LineageOS sweet kernel DT) for the same sensor (imx355 ultra).
+2. Verify regulator/reset/clock against vendor config.
+3. Rebuild kernel with DT fix via CI, flash `vmlinuz.efi` + `sm7150-xiaomi-sweet.dtb` (+ modules if needed) to cache partition.
+4. Re-test:
+   - `sudo journalctl -k -b | grep -i imx355`
+   - `media-ctl -p -d /dev/media0`
