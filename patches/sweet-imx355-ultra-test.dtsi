@@ -1,31 +1,15 @@
 /*
  * Test-only IMX355 ultrawide node for Xiaomi sweet (sm7150).
- * Reference snippet matching patches/0001-sweet-add-imx355-ultra-test.patch.
  *
- * Based on decompiled installed DTB (old working node structure) comparison.
- * - avdd/dvdd kept as separate always-on dummy fixed regulators (2.8V/1.2V)
- *   to match old DTB structure; dovdd is the real VIO rail (pm6150l gpio4).
- * - Adds missing PMIC GPIO pinctrl for dovdd enable.
- * - Best-effort bringup; probe previously failed with -EIO (sensor ID read).
+ * Root cause found: WL2866D camera PMIC (i2c-9 @0x28) was present but not
+ * described/bound, so camera rails stayed disabled (ENABLE=0x00). Manually
+ * enabling WL2866D outputs allowed IMX355 probe/bind and media entity creation.
+ *
+ * This snippet wires IMX355 to WL2866D regulators. Rail mapping (avdd2/dvdd2)
+ * is best-effort; swap to avdd1/dvdd1 if probe still fails after power fix.
  */
 
-/* Root-node regulators (must be inside / { ... }; in the DTS) */
-camera_uw_avdd: regulator-camera-uw-avdd {
-	compatible = "regulator-fixed";
-	regulator-name = "camera_uw_avdd";
-	regulator-min-microvolt = <2800000>;
-	regulator-max-microvolt = <2800000>;
-	regulator-always-on;
-};
-
-camera_uw_dvdd: regulator-camera-uw-dvdd {
-	compatible = "regulator-fixed";
-	regulator-name = "camera_uw_dvdd";
-	regulator-min-microvolt = <1200000>;
-	regulator-max-microvolt = <1200000>;
-	regulator-always-on;
-};
-
+/* Root-node dovdd (real VIO rail via PM6150L GPIO4) */
 camera_uw_dovdd: regulator-camera-uw-dovdd {
 	compatible = "regulator-fixed";
 	regulator-name = "camera_uw_dovdd";
@@ -39,31 +23,67 @@ camera_uw_dovdd: regulator-camera-uw-dovdd {
 	pinctrl-0 = <&cam_uw_vio_en_default>;
 };
 
-/* TLMM pinctrl (inside &tlmm) */
-cam_uw_mclk1_default: cam-uw-mclk1-default-state {
-	pins = "gpio14";
-	function = "cam_mclk";
-	drive-strength = <2>;
-	bias-disable;
-};
-
-cam_uw_reset_default: cam-uw-reset-default-state {
-	pins = "gpio25";
-	function = "gpio";
-	drive-strength = <2>;
-	bias-disable;
-};
-
-&camcc {
-	status = "okay";
-};
-
 &pm6150l_gpios {
 	cam_uw_vio_en_default: cam-uw-vio-en-state {
 		pins = "gpio4";
 		function = "normal";
 		power-source = <0>;
 		output-low;
+	};
+};
+
+&tlmm {
+	cam_uw_mclk1_default: cam-uw-mclk1-default-state {
+		pins = "gpio14";
+		function = "cam_mclk";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	cam_uw_reset_default: cam-uw-reset-default-state {
+		pins = "gpio25";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+};
+
+&camcc {
+	status = "okay";
+};
+
+&i2c9 {
+	status = "okay";
+
+	camera-pmic@28 {
+		compatible = "ovti,wl2866d";
+		reg = <0x28>;
+
+		regulators {
+			wl2866d_dvdd1: dvdd1 {
+				regulator-name = "wl2866d_dvdd1";
+				regulator-min-microvolt = <600000>;
+				regulator-max-microvolt = <1500000>;
+			};
+
+			wl2866d_dvdd2: dvdd2 {
+				regulator-name = "wl2866d_dvdd2";
+				regulator-min-microvolt = <600000>;
+				regulator-max-microvolt = <1500000>;
+			};
+
+			wl2866d_avdd1: avdd1 {
+				regulator-name = "wl2866d_avdd1";
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <3000000>;
+			};
+
+			wl2866d_avdd2: avdd2 {
+				regulator-name = "wl2866d_avdd2";
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <3000000>;
+			};
+		};
 	};
 };
 
@@ -95,8 +115,8 @@ cam_uw_reset_default: cam-uw-reset-default-state {
 		assigned-clocks = <&camcc CAMCC_MCLK1_CLK>;
 		assigned-clock-rates = <19200000>;
 
-		avdd-supply = <&camera_uw_avdd>;
-		dvdd-supply = <&camera_uw_dvdd>;
+		avdd-supply = <&wl2866d_avdd2>;
+		dvdd-supply = <&wl2866d_dvdd2>;
 		dovdd-supply = <&camera_uw_dovdd>;
 
 		port {

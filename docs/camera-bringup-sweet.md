@@ -146,3 +146,21 @@ media-ctl -p -d /dev/media0
 ```
 
 If still `-5 EIO`, next suspects: reset timing/polarity, actual power rail identity for ultra on this unit, or CCI bus/master mapping.
+
+## Update (2027-04-16): WL2866D root cause confirmed
+
+Runtime test on-device (build 53155631206, still `-EIO` at boot):
+- `i2c-9 0x28` (WL2866D) responds; regs showed DVDD1/2=0x64 (1.2V), AVDD1/2=0x80 (2.8V), ENABLE=0x00 (all off).
+- Manually enabled rails: `sudo i2cset -y 9 0x28 0x0e 0x0f`
+- Manually bound sensor: `echo 14-001a | sudo tee /sys/bus/i2c/drivers/imx355/bind`
+- Result: IMX355 probed/bound successfully; `media-ctl` showed `entity 171: imx355 14-001a` (`SRGGB10_1X10/3280x2464`) linked to `msm_csiphy2`.
+
+Conclusion: missing WL2866D power control was the real blocker (not DT pinctrl/reset/MCLK for IMX355 itself).
+
+Repo changes for next build:
+- `patches/wl2866d-regulator.c` (Willsemi WL2866D regulator driver, mainline-style)
+- `patches/0002-sweet-add-wl2866d-regulator.patch` (Kconfig/Makefile wiring)
+- `patches/0001-sweet-add-imx355-ultra-test.patch` updated: adds `camera-pmic@28` on `&i2c9`, powers IMX355 from `wl2866d_avdd2/wl2866d_dvdd2` (best-effort rail mapping), keeps PM6150L GPIO4 DOVDD.
+- `configs/kernel/sm7150-ut-v7.2.config`: `CONFIG_REGULATOR_WL2866D=y` (built-in)
+
+If probe still fails after this build, first suspect is WL2866D rail mapping (swap avdd2/dvdd2 <-> avdd1/dvdd1).

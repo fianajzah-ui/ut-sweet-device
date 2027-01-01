@@ -13,7 +13,7 @@ jobs:
     env:
       KERNEL_REPO: sm7150-mainline/linux
       KERNEL_COMMIT: fd78d17954a86ea6ceb0c535e618ea129e09f8dd
-      CONFIG_SHA256: c260b3af022f0a6e851bb6706574a82d4eaf482fec3b9277b4d91ca91c2f2527
+      CONFIG_SHA256: e82af9a3edfc3da4d707f3f1e3d28e87919e660065800078edf12454c1b5eec6
       DEVICE_CONFIG: configs/kernel/sm7150-ut-v7.2.config
       KERNEL_DIR: ${{ github.workspace }}/kernel
       BUILD_DIR: ${{ github.workspace }}/build
@@ -47,13 +47,17 @@ jobs:
           grep -q '^PATCHLEVEL = 1$' "$KERNEL_DIR/Makefile"
           grep -q '^SUBLEVEL = 0$' "$KERNEL_DIR/Makefile"
 
-      - name: Apply local DTS patches
+      - name: Apply local patches
         shell: bash
         run: |
           set -euo pipefail
           shopt -s nullglob
-          patches=("$GITHUB_WORKSPACE"/patches/0001-sweet-add-imx355-ultra-test.patch)
-          for p in "${patches[@]}"; do
+          # Copy out-of-tree driver sources into kernel tree
+          if [ -f "$GITHUB_WORKSPACE/patches/wl2866d-regulator.c" ]; then
+            cp "$GITHUB_WORKSPACE/patches/wl2866d-regulator.c" "$KERNEL_DIR/drivers/regulator/wl2866d-regulator.c"
+            echo "Copied wl2866d-regulator.c"
+          fi
+          for p in "$GITHUB_WORKSPACE"/patches/*.patch; do
             echo "Applying $p"
             git -C "$KERNEL_DIR" apply --verbose "$p"
           done

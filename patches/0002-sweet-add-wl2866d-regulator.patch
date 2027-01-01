@@ -1,0 +1,28 @@
+--- a/drivers/regulator/Kconfig
++++ b/drivers/regulator/Kconfig
+@@ -1872,6 +1872,15 @@
+ 	  This driver provides support for the voltage regulators of the
+ 	  WM8400 AudioPlus PMIC.
+ 
++config REGULATOR_WL2866D
++	tristate "Willsemi WL2866D camera PMIC regulator"
++	depends on I2C
++	select REGMAP_I2C
++	help
++	  This driver supports the Willsemi WL2866D camera power management IC,
++	  providing four programmable LDO regulators (2x DVDD, 2x AVDD) for
++	  camera sensors.
++
+ config REGULATOR_WM8994
+ 	tristate "Wolfson Microelectronics WM8994 CODEC"
+ 	depends on MFD_WM8994
+--- a/drivers/regulator/Makefile
++++ b/drivers/regulator/Makefile
+@@ -216,6 +216,7 @@
+ obj-$(CONFIG_REGULATOR_WM831X) += wm831x-ldo.o
+ obj-$(CONFIG_REGULATOR_WM8350) += wm8350-regulator.o
+ obj-$(CONFIG_REGULATOR_WM8400) += wm8400-regulator.o
++obj-$(CONFIG_REGULATOR_WL2866D) += wl2866d-regulator.o
+ obj-$(CONFIG_REGULATOR_WM8994) += wm8994-regulator.o
+ 
+ ccflags-$(CONFIG_REGULATOR_DEBUG) += -DDEBUG
