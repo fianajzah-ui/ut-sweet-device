@@ -1,0 +1,89 @@
+--- a/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
++++ b/arch/arm64/boot/dts/qcom/sm7150-xiaomi-sweet.dts
+@@ -274,6 +274,20 @@
+ 		bias-pull-up;
+ 		input-enable;
+ 	};
++
++	cam_uw_mclk1_default: cam-uw-mclk1-default-state {
++		pins = "gpio14";
++		function = "cam_mclk";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	cam_uw_reset_default: cam-uw-reset-default-state {
++		pins = "gpio25";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
+ };
+ 
+ &uart8 {
+@@ -287,3 +301,65 @@
+ &wifi {
+ 	qcom,ath10k-calibration-variant = "xiaomi_sweet";
+ };
++
++&camcc {
++	status = "okay";
++};
++
++/* Test-only: IMX355 ultrawide (sweet). Map avdd/dvdd to VIO rail for probe test. */
++camera_uw_dovdd: regulator-camera-uw-dovdd {
++	compatible = "regulator-fixed";
++	regulator-name = "camera_uw_dovdd";
++	regulator-min-microvolt = <1800000>;
++	regulator-max-microvolt = <1800000>;
++	regulator-enable-ramp-delay = <100>;
++	enable-active-high;
++	gpio = <&pm6150l_gpios 4 GPIO_ACTIVE_HIGH>;
++	vin-supply = <&vreg_s5a_2p0>;
++};
++
++&camss {
++	ports {
++		port@2 {
++			csiphy2_ep: endpoint {
++				data-lanes = <1 2 3 4>;
++				remote-endpoint = <&imx355_ep>;
++			};
++		};
++	};
++};
++
++&cci1 {
++	status = "okay";
++};
++
++&cci1_i2c0 {
++	camera@1a {
++		compatible = "sony,imx355";
++		reg = <0x1a>;
++
++		reset-gpios = <&tlmm 25 GPIO_ACTIVE_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam_uw_mclk1_default>, <&cam_uw_reset_default>;
++
++		clocks = <&camcc CAM_CC_MCLK1_CLK>;
++		assigned-clocks = <&camcc CAM_CC_MCLK1_CLK>;
++		assigned-clock-rates = <19200000>;
++
++		/* TEST: map avdd/dvdd to VIO rail; downstream ultra uses VIO only */
++		avdd-supply = <&camera_uw_dovdd>;
++		dvdd-supply = <&camera_uw_dovdd>;
++		dovdd-supply = <&camera_uw_dovdd>;
++
++		orientation = <1>;
++		rotation = <90>;
++
++		port {
++			imx355_ep: endpoint {
++				data-lanes = <1 2 3 4>;
++				link-frequencies = /bits/ 64 <360000000>;
++				remote-endpoint = <&csiphy2_ep>;
++			};
++		};
++	};
++};

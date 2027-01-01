@@ -47,6 +47,17 @@ jobs:
           grep -q '^PATCHLEVEL = 1$' "$KERNEL_DIR/Makefile"
           grep -q '^SUBLEVEL = 0$' "$KERNEL_DIR/Makefile"
 
+      - name: Apply local DTS patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          patches=("$GITHUB_WORKSPACE"/patches/0001-sweet-add-imx355-ultra-test.patch)
+          for p in "${patches[@]}"; do
+            echo "Applying $p"
+            git -C "$KERNEL_DIR" apply --verbose "$p"
+          done
+
       - name: Verify validated config and stage as build .config
         shell: bash
         run: |
