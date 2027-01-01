@@ -122,3 +122,27 @@ Probe fails at chip-ID read (`failed to find sensor: -5` = I2C EIO), so the issu
 4. Re-test:
    - `sudo journalctl -k -b | grep -i imx355`
    - `media-ctl -p -d /dev/media0`
+
+## Proposed test patch (supply mapping)
+
+Mainline IMX355 binding requires `avdd-supply`, `dvdd-supply`, `dovdd-supply`.
+Downstream sweet ultra only uses VIO (1.8V, pm6150l gpio 4 = `camera_uw_dovdd`).
+
+**Test patch (safe for binding):** point avdd/dvdd to the same known-good VIO rail.
+
+```dts
+/* camera@1a (sony,imx355), ultra, CCI0 bus 0 */
+avdd-supply  = <&camera_uw_dovdd>; /* test: was fixed 2.8V always-on */
+dvdd-supply  = <&camera_uw_dovdd>; /* test: was fixed 1.2V always-on */
+dovdd-supply = <&camera_uw_dovdd>; /* keep: 1.8V gpio-controlled (pm6150l gpio4) */
+```
+
+Do **not** remove avdd/dvdd properties (driver/binding requires them).
+
+Build + flash + verify:
+```sh
+sudo journalctl -k -b | grep -i imx355
+media-ctl -p -d /dev/media0
+```
+
+If still `-5 EIO`, next suspects: reset timing/polarity, actual power rail identity for ultra on this unit, or CCI bus/master mapping.
