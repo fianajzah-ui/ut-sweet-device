@@ -160,7 +160,7 @@ Conclusion: missing WL2866D power control was the real blocker (not DT pinctrl/r
 Repo changes for next build:
 - `patches/wl2866d-regulator.c` (Willsemi WL2866D regulator driver, mainline-style)
 - `patches/0002-sweet-add-wl2866d-regulator.patch` (Kconfig/Makefile wiring)
-- `patches/0001-sweet-add-imx355-ultra-test.patch` updated: adds `camera-pmic@28` on `&i2c9`, powers IMX355 from `wl2866d_avdd2/wl2866d_dvdd2` (best-effort rail mapping), keeps PM6150L GPIO4 DOVDD.
+- `patches/0001-sweet-add-imx355-ultra-test.patch` updated: adds `camera-pmic@28` on `&i2c9`, powers IMX355 from `wl2866d_avdd1/wl2866d_dvdd1` (best-effort rail mapping), keeps PM6150L GPIO4 DOVDD.
 - `configs/kernel/sm7150-ut-v7.2.config`: `CONFIG_REGULATOR_WL2866D=y` (built-in)
 
 If probe still fails after this build, first suspect is WL2866D rail mapping (swap avdd2/dvdd2 <-> avdd1/dvdd1).

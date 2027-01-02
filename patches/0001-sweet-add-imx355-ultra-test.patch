@@ -37,8 +37,8 @@
 +				regulator-max-microvolt = <1500000>;
 +			};
 +
-+			wl2866d_dvdd2: dvdd2 {
-+				regulator-name = "wl2866d_dvdd2";
++			wl2866d_dvdd1: dvdd2 {
++				regulator-name = "wl2866d_dvdd1";
 +				regulator-min-microvolt = <600000>;
 +				regulator-max-microvolt = <1500000>;
 +			};
@@ -49,8 +49,8 @@
 +				regulator-max-microvolt = <3000000>;
 +			};
 +
-+			wl2866d_avdd2: avdd2 {
-+				regulator-name = "wl2866d_avdd2";
++			wl2866d_avdd1: avdd2 {
++				regulator-name = "wl2866d_avdd1";
 +				regulator-min-microvolt = <1200000>;
 +				regulator-max-microvolt = <3000000>;
 +			};
@@ -126,8 +126,8 @@
 +		assigned-clocks = <&camcc CAMCC_MCLK1_CLK>;
 +		assigned-clock-rates = <19200000>;
 +
-+		avdd-supply = <&wl2866d_avdd2>;
-+		dvdd-supply = <&wl2866d_dvdd2>;
++		avdd-supply = <&wl2866d_avdd1>;
++		dvdd-supply = <&wl2866d_dvdd1>;
 +		dovdd-supply = <&camera_uw_dovdd>;
 +
 +		port {
