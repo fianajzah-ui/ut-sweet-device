@@ -21,7 +21,7 @@
  };
  
  &dispcc {
-@@ -200,7 +214,36 @@
+@@ -200,7 +214,40 @@
  	clock-frequency = <100000>;
  	status = "okay";
  
@@ -63,7 +63,7 @@
  	/* lionsemi,ln8000 (charger) @ 51 */
  	/* awinic,aw8624 (haptics) @ 5a */
  	/* ti,bq2597x (charger) @ 66 */
-@@ -274,6 +317,20 @@
+@@ -274,6 +321,20 @@
  		bias-pull-up;
  		input-enable;
  	};
@@ -84,7 +84,7 @@
  };
  
  &uart8 {
-@@ -287,3 +344,58 @@
+@@ -287,3 +348,58 @@
  &wifi {
  	qcom,ath10k-calibration-variant = "xiaomi_sweet";
  };
