@@ -66,8 +66,8 @@ camera_uw_dovdd: regulator-camera-uw-dovdd {
 				regulator-max-microvolt = <1500000>;
 			};
 
-			wl2866d_dvdd1: dvdd2 {
-				regulator-name = "wl2866d_dvdd1";
+			wl2866d_dvdd2: dvdd2 {
+				regulator-name = "wl2866d_dvdd2";
 				regulator-min-microvolt = <600000>;
 				regulator-max-microvolt = <1500000>;
 			};
@@ -78,8 +78,8 @@ camera_uw_dovdd: regulator-camera-uw-dovdd {
 				regulator-max-microvolt = <3000000>;
 			};
 
-			wl2866d_avdd1: avdd2 {
-				regulator-name = "wl2866d_avdd1";
+			wl2866d_avdd2: avdd2 {
+				regulator-name = "wl2866d_avdd2";
 				regulator-min-microvolt = <1200000>;
 				regulator-max-microvolt = <3000000>;
 			};
