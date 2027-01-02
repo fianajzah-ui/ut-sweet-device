@@ -21,7 +21,46 @@
  };
  
  &dispcc {
-@@ -200,7 +214,40 @@
+@@ -143,7 +157,7 @@
+ 	clock-frequency = <100000>;
+ 	status = "okay";
+ 
+-	/* Speaker */
++	/* Top speaker, doubles as the earpiece (ACF "Receiver" profile) */
+         speaker_amp: audio-codec@34 {
+ 		compatible = "awinic,aw88263s";
+ 		reg = <0x34>;
+@@ -161,7 +175,7 @@
+ 		#sound-dai-cells = <0>;
+         };
+ 
+-	/* Microphone */
++	/* Bottom speaker (the "mic_amp" label is historical) */
+ 	mic_amp: audio-codec@35 {
+ 		compatible = "awinic,aw88263s";
+ 		reg = <0x35>;
+@@ -178,6 +192,20 @@
+ 		sound-name-prefix = "Microphone";
+ 		#sound-dai-cells = <0>;
+         };
++};
++
++/*
++ * Both AW88263S amplifiers take their register profiles from Xiaomi's ACF
++ * container. The file is not redistributable: copy
++ * /vendor/firmware/awinic/aw882xx_pid_2032_acf.bin from the stock vendor
++ * partition to /usr/lib/firmware/qcom/sm7150/xiaomi/sweet/ on the rootfs.
++ */
++&mic_amp {
++	firmware-name = "qcom/sm7150/xiaomi/sweet/aw882xx_pid_2032_acf.bin";
++};
++
++&speaker_amp {
++	firmware-name = "qcom/sm7150/xiaomi/sweet/aw882xx_pid_2032_acf.bin";
+ };
+ 
+ &i2c7 {
+@@ -200,7 +228,40 @@
  	clock-frequency = <100000>;
  	status = "okay";
  
@@ -63,7 +102,7 @@
  	/* lionsemi,ln8000 (charger) @ 51 */
  	/* awinic,aw8624 (haptics) @ 5a */
  	/* ti,bq2597x (charger) @ 66 */
-@@ -274,6 +321,20 @@
+@@ -274,6 +335,20 @@
  		bias-pull-up;
  		input-enable;
  	};
@@ -84,7 +123,7 @@
  };
  
  &uart8 {
-@@ -287,3 +348,58 @@
+@@ -287,3 +362,58 @@
  &wifi {
  	qcom,ath10k-calibration-variant = "xiaomi_sweet";
  };
