@@ -13,7 +13,7 @@ jobs:
     env:
       KERNEL_REPO: sm7150-mainline/linux
       KERNEL_COMMIT: fd78d17954a86ea6ceb0c535e618ea129e09f8dd
-      CONFIG_SHA256: e82af9a3edfc3da4d707f3f1e3d28e87919e660065800078edf12454c1b5eec6
+      CONFIG_SHA256: a4b9e4c0d60312ef96fad96686fad921df7042793a2cd575278db6cd568bb335
       DEVICE_CONFIG: configs/kernel/sm7150-ut-v7.2.config
       KERNEL_DIR: ${{ github.workspace }}/kernel
       BUILD_DIR: ${{ github.workspace }}/build
